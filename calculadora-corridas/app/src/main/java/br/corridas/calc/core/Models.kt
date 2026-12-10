@@ -1,0 +1,45 @@
+package br.corridas.calc.core
+
+import java.util.Locale
+
+/** Uma linha de texto lida da tela (pelo OCR ou pela acessibilidade). */
+data class TextLine(
+    val text: String,
+    val left: Int = -1,
+    val top: Int = -1,
+    val right: Int = -1,
+    val bottom: Int = -1,
+    /** Cor do balão em volta do texto (só para o OCR do mapa). */
+    val bubble: BubbleColor = BubbleColor.UNKNOWN,
+) {
+    val hasBox: Boolean get() = top >= 0 && bottom > top
+    val height: Int get() = bottom - top
+    val centerX: Int get() = (left + right) / 2
+}
+
+enum class BubbleColor { BLUE, GREEN, UNKNOWN }
+
+enum class RideApp(val label: String, val packages: List<String>) {
+    INDRIVE("InDrive", listOf("sinet.startup.inDriver")),
+    UBER("Uber", listOf("com.ubercab.driver")),
+    ;
+
+    companion object {
+        fun fromPackage(pkg: String?): RideApp? =
+            if (pkg == null) null else entries.firstOrNull { pkg in it.packages }
+    }
+}
+
+/** Oferta de corrida lida da tela. Distâncias em km, tempos em minutos. */
+data class Offer(
+    val app: RideApp,
+    val price: Double,
+    val pickupKm: Double,
+    val pickupMin: Double,
+    val tripKm: Double,
+    val tripMin: Double,
+    val rating: Double? = null,
+) {
+    val signature: String
+        get() = String.format(Locale.US, "%s|%.2f|%.2f|%.2f", app.name, price, pickupKm, tripKm)
+}

@@ -1,0 +1,83 @@
+name: Calcula Corrida - APK
+
+on:
+  push:
+    paths:
+      - "calculadora-corridas/**"
+      - ".github/workflows/calculadora-corridas.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: calculadora-corridas
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.11.1"
+
+      - name: Testes (leitura das ofertas e cálculos)
+        run: gradle :app:testDebugUnitTest --no-daemon
+
+      # A chave de assinatura precisa ser sempre a mesma para o celular aceitar
+      # as atualizações por cima. Ela é criada na primeira vez e fica guardada
+      # no cache do Actions (nunca vai para o código).
+      - name: Recuperar chave de assinatura
+        uses: actions/cache@v4
+        with:
+          path: ~/.calcula-corrida-chave
+          key: calcula-corrida-chave-v1
+
+      - name: Preparar chave de assinatura
+        run: |
+          D="$HOME/.calcula-corrida-chave"
+          if [ ! -f "$D/app.jks" ]; then
+            mkdir -p "$D"
+            openssl rand -hex 24 > "$D/senha"
+            keytool -genkeypair -keystore "$D/app.jks" -alias corridas -keyalg RSA -keysize 2048 \
+              -validity 10000 -storepass "$(cat "$D/senha")" -keypass "$(cat "$D/senha")" \
+              -dname "CN=Calcula Corrida"
+            echo "Chave nova criada."
+          fi
+          echo "::add-mask::$(cat "$D/senha")"
+          {
+            echo "KEYSTORE_FILE=$D/app.jks"
+            echo "KEYSTORE_PASSWORD=$(cat "$D/senha")"
+            echo "KEY_PASSWORD=$(cat "$D/senha")"
+            echo "KEY_ALIAS=corridas"
+          } >> "$GITHUB_ENV"
+
+      - name: Compilar APK
+        env:
+          VERSION_CODE: ${{ github.run_number }}
+        run: |
+          gradle :app:assembleRelease --no-daemon
+          mkdir -p ../saida
+          cp app/build/outputs/apk/release/app-release.apk "../saida/CalculaCorrida-1.0.${{ github.run_number }}.apk"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CalculaCorrida-1.0.${{ github.run_number }}
+          path: saida/*.apk
+
+      - name: Publicar para baixar no celular
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "calcula-corrida-1.0.${{ github.run_number }}" ../saida/*.apk \
+            --target "${{ github.sha }}" \
+            --title "Calcula Corrida 1.0.${{ github.run_number }}" \
+            --notes "Baixe o arquivo .apk abaixo pelo celular e instale." \
+            --latest

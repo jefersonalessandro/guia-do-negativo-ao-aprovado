@@ -1,0 +1,126 @@
+package br.corridas.calc.core
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+/** Linhas montadas a partir de prints reais de ofertas do InDrive (tela 857 px de largura). */
+class ParsersTest {
+    private fun l(t: String, x: Int, y: Int, w: Int = 100, h: Int = 36, c: BubbleColor = BubbleColor.UNKNOWN) =
+        TextLine(t, x, y, x + w, y + h, c)
+
+    private fun indriveIngrid(colors: Boolean) = listOf(
+        l("Pedido de viagem", 180, 190, 500, 60),
+        l("2 min", 607, 278, 88, c = if (colors) BubbleColor.BLUE else BubbleColor.UNKNOWN),
+        l("621 m", 604, 333, 93, c = if (colors) BubbleColor.BLUE else BubbleColor.UNKNOWN),
+        l("11 min", 155, 408, 97, c = if (colors) BubbleColor.GREEN else BubbleColor.UNKNOWN),
+        l("5,5 km", 150, 463, 108, c = if (colors) BubbleColor.GREEN else BubbleColor.UNKNOWN),
+        l("Itaúna", 470, 465, 90),
+        l("Supermercados Rena", 307, 610, 320),
+        l("R$ 3/km ~621 m", 140, 705, 300),
+        l("R$ 21", 140, 775, 150, 55),
+        l("Ingrid", 38, 795, 65, 26),
+        l("4.97", 60, 840, 50, 26),
+        l("(160)", 50, 872, 50, 26),
+        l("3 min.", 35, 902, 75, 26),
+        l("Auto Cecilia (Avenida São João -", 200, 860, 590),
+        l("Aceitar por R$ 21", 240, 1310, 380, 50),
+        l("Ofereça sua tarifa", 250, 1450, 360),
+        l("R$ 23,50", 90, 1585, 180),
+        l("R$ 25,50", 395, 1585, 180),
+    )
+
+    @Test fun indrive_com_cores() {
+        val o = InDriveParser.parse(indriveIngrid(colors = true))!!
+        assertEquals(21.0, o.price, 0.001)
+        assertEquals(0.621, o.pickupKm, 0.001)
+        assertEquals(2.0, o.pickupMin, 0.001)
+        assertEquals(5.5, o.tripKm, 0.001)
+        assertEquals(11.0, o.tripMin, 0.001)
+        assertEquals(4.97, o.rating!!, 0.001)
+    }
+
+    @Test fun indrive_sem_cores_usa_distancia_da_busca() {
+        val o = InDriveParser.parse(indriveIngrid(colors = false))!!
+        assertEquals(0.621, o.pickupKm, 0.001)
+        assertEquals(5.5, o.tripKm, 0.001)
+    }
+
+    /** Oferta em que a busca (1,5 km) é MAIOR que a viagem (827 m). */
+    @Test fun indrive_busca_maior_que_viagem() {
+        val lines = listOf(
+            l("4 min", 283, 278, 90), l("1,5 km", 277, 333, 102),
+            l("2 min", 513, 281, 90), l("827 m", 508, 336, 100),
+            l("R$ 5,2/km ~1,5 km", 140, 755, 340),
+            l("R$ 12", 140, 825, 150, 55),
+            l("4.93", 60, 890, 50, 26),
+            l("Aceitar por R$ 12", 240, 1310, 380, 50),
+        )
+        val o = InDriveParser.parse(lines)!!
+        assertEquals(12.0, o.price, 0.001)
+        assertEquals(1.5, o.pickupKm, 0.001)
+        assertEquals(4.0, o.pickupMin, 0.001)
+        assertEquals(0.827, o.tripKm, 0.001)
+        assertEquals(2.0, o.tripMin, 0.001)
+    }
+
+    @Test fun indrive_valor_com_centavos_e_parada() {
+        val lines = listOf(
+            l("8 min", 230, 340, 90, c = BubbleColor.GREEN), l("4,0 km", 215, 395, 105, c = BubbleColor.GREEN),
+            l("3 min", 517, 297, 90, c = BubbleColor.BLUE), l("1,4 km", 495, 352, 100, c = BubbleColor.BLUE),
+            l("R$ 2,5/km ~1,4 km", 140, 630, 340),
+            l("R$ 13,50", 140, 700, 240, 55),
+            l("4.8", 60, 765, 40, 26),
+            l("Aceitar por R$ 13,50", 200, 1370, 450, 50),
+        )
+        val o = InDriveParser.parse(lines)!!
+        assertEquals(13.5, o.price, 0.001)
+        assertEquals(1.4, o.pickupKm, 0.001)
+        assertEquals(4.0, o.tripKm, 0.001)
+        assertEquals(8.0, o.tripMin, 0.001)
+        assertEquals(4.8, o.rating!!, 0.001)
+    }
+
+    @Test fun indrive_fora_da_tela_de_oferta() {
+        assertNull(InDriveParser.parse(listOf(l("Online", 400, 120), l("350 m", 200, 120))))
+    }
+
+    @Test fun uber_exemplo() {
+        val lines = listOf(
+            TextLine("R$ 20,21"), TextLine("4.92 (3)"),
+            TextLine("6 min (1.4 km)"), TextLine("Rua Eliezer Silva, São Bernardo, São Luís"),
+            TextLine("1 parada"), TextLine("17 min (10.3 km)"), TextLine("Tv. do Fio, Vila Sarney, São Luís"),
+        )
+        val o = UberParser.parse(lines)!!
+        assertEquals(20.21, o.price, 0.001)
+        assertEquals(1.4, o.pickupKm, 0.001)
+        assertEquals(10.3, o.tripKm, 0.001)
+        assertEquals(4.92, o.rating!!, 0.001)
+
+        // Mesmo resultado do card de exemplo: R$ 1,73/km e R$ 52,72/hora.
+        val r = Calculator.evaluate(o, Goals(perKm = 2.0, perHour = 60.0, minRating = 4.9))
+        assertEquals("1,73", Fmt.money(r.perKm))
+        assertEquals("52,72", Fmt.money(r.perHour))
+        assertEquals("0h23m", Fmt.duration(r.minutes))
+        assertEquals("11,7km", Fmt.km(r.km))
+        assertEquals(Light.YELLOW, r.lights[Metric.PER_KM])
+        assertEquals(Light.YELLOW, r.overall)
+    }
+
+    @Test fun lucro() {
+        val o = Offer(RideApp.INDRIVE, 21.0, 0.621, 2.0, 5.5, 11.0, 4.97)
+        val r = Calculator.evaluate(o, Goals(costPerKm = 0.80))
+        assertNotNull(r.profit)
+        assertEquals(21.0 - 6.121 * 0.80, r.profit!!, 0.001)
+        assertEquals(Light.GREEN, r.overall)
+    }
+
+    @Test fun numeros() {
+        assertEquals(5.5, parseBrNumber("5,5")!!, 0.0)
+        assertEquals(1.4, parseBrNumber("1.4")!!, 0.0)
+        assertEquals(1050.0, parseBrNumber("1.050,00")!!, 0.0)
+        assertEquals(0.827, distanceKm("827", "m")!!, 0.0001)
+        assertEquals(1.2, distanceKm("1.200", "m")!!, 0.0001)
+    }
+}

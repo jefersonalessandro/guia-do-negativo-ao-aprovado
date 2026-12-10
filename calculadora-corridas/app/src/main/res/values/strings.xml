@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Calcula Corrida</string>
+    <string name="service_label">Calcula Corrida - leitor de ofertas</string>
+    <string name="service_description">Lê na tela as ofertas de corrida do InDrive e da Uber para mostrar R$/km e R$/hora. Tudo é processado no próprio celular; nada é enviado para a internet. O app nunca aceita nem recusa corridas sozinho.</string>
+</resources>
