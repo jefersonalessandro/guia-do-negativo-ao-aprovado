@@ -22,11 +22,16 @@ enum class BubbleColor { BLUE, GREEN, UNKNOWN }
 enum class RideApp(val label: String, val packages: List<String>) {
     INDRIVE("InDrive", listOf("sinet.startup.inDriver")),
     UBER("Uber", listOf("com.ubercab.driver")),
+    /** App escolhido pelo usuário na lista (ex.: 77). Lido com o leitor genérico. */
+    OUTRO("Outro app", emptyList()),
     ;
 
     companion object {
-        fun fromPackage(pkg: String?): RideApp? =
-            if (pkg == null) null else entries.firstOrNull { pkg in it.packages }
+        fun fromPackage(pkg: String?, customPackage: String? = null): RideApp? = when {
+            pkg == null -> null
+            customPackage != null && pkg == customPackage -> OUTRO
+            else -> entries.firstOrNull { pkg in it.packages }
+        }
     }
 }
 

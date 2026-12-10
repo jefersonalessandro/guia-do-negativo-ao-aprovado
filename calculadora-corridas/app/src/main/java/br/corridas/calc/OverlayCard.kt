@@ -100,7 +100,7 @@ class OverlayCard(private val ctx: Context) {
         root.addView(row)
 
         val details = buildString {
-            append(r.offer.app.label).append(" · R$ ").append(Fmt.money(r.offer.price))
+            append(prefs.label(r.offer.app)).append(" · R$ ").append(Fmt.money(r.offer.price))
             append(" · ").append(Fmt.duration(r.minutes))
             append(" · ").append(Fmt.km(r.km))
             r.profit?.let { append(" · lucro R$ ").append(Fmt.money(it)) }

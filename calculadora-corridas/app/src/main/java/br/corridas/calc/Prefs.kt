@@ -18,7 +18,20 @@ class Prefs(context: Context) {
 
     var enabled: Boolean get() = b("enabled", true); set(v) = setB("enabled", v)
 
-    fun appEnabled(app: RideApp): Boolean = b("app_${app.name}", true)
+    fun appEnabled(app: RideApp): Boolean = b("app_${app.name}", app != RideApp.UBER)
+
+    /** App extra escolhido na lista (ex.: 77). */
+    var customPackage: String?
+        get() = sp.getString("custom_pkg", null)
+        set(v) = sp.edit().putString("custom_pkg", v).apply()
+    var customLabel: String
+        get() = sp.getString("custom_label", null) ?: "Outro app"
+        set(v) = sp.edit().putString("custom_label", v).apply()
+
+    fun label(app: RideApp): String = if (app == RideApp.OUTRO) customLabel else app.label
+
+    /** Salvar print + texto de cada oferta lida (para ajustar o leitor). */
+    var record: Boolean get() = b("record", false); set(v) = setB("record", v)
     fun setAppEnabled(app: RideApp, v: Boolean) = setB("app_${app.name}", v)
 
     // Metas

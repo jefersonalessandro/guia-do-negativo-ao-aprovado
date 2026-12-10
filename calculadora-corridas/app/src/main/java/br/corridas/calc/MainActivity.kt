@@ -11,6 +11,7 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,6 +30,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -163,7 +165,7 @@ private fun Screen(prefs: Prefs, refresh: Int) {
         val accOn = remember(refresh) { act.accessibilityOn() }
         val batOk = remember(refresh) { act.batteryFree() }
         StatusSection(prefs, accOn, batOk, act, refresh)
-        AppsSection(prefs)
+        AppsSection(prefs, act)
         GoalsSection(prefs)
         CostSection(prefs)
         CardSection(prefs, act)
@@ -229,10 +231,79 @@ private fun StatusSection(prefs: Prefs, accOn: Boolean, batOk: Boolean, act: Mai
     }
 }
 
+data class InstalledApp(val label: String, val pkg: String)
+
+private fun launchableApps(act: MainActivity): List<InstalledApp> {
+    val pm = act.packageManager
+    val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+    return pm.queryIntentActivities(intent, 0)
+        .map { InstalledApp(it.loadLabel(pm).toString(), it.activityInfo.packageName) }
+        .filter { it.pkg != act.packageName }
+        .distinctBy { it.pkg }
+        .sortedBy { it.label.lowercase() }
+}
+
 @Composable
-private fun AppsSection(prefs: Prefs) {
+private fun AppsSection(prefs: Prefs, act: MainActivity) {
     Section("Aplicativos") {
-        for (app in RideApp.entries) {
+        var customLabel by remember { mutableStateOf(if (prefs.customPackage != null) prefs.customLabel else null) }
+        var customOn by remember { mutableStateOf(prefs.appEnabled(RideApp.OUTRO)) }
+        var picking by remember { mutableStateOf(false) }
+
+        Text("App da sua cidade (ex.: 77)", color = Muted, fontSize = 13.sp)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(customLabel ?: "Nenhum escolhido", Modifier.weight(1f), fontWeight = FontWeight.Bold)
+            if (customLabel != null) {
+                Switch(checked = customOn, onCheckedChange = { customOn = it; prefs.setAppEnabled(RideApp.OUTRO, it) })
+            }
+        }
+        OutlinedButton(onClick = { picking = true }) { Text(if (customLabel == null) "Escolher app" else "Trocar app") }
+        if (picking) {
+            val apps = remember { launchableApps(act) }
+            AlertDialog(
+                onDismissRequest = { picking = false },
+                confirmButton = { TextButton(onClick = { picking = false }) { Text("Cancelar") } },
+                title = { Text("Qual app de corrida?") },
+                text = {
+                    Column(Modifier.height(420.dp).verticalScroll(rememberScrollState())) {
+                        for (a in apps) {
+                            Text(
+                                a.label,
+                                fontSize = 17.sp,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        prefs.customPackage = a.pkg
+                                        prefs.customLabel = a.label
+                                        prefs.setAppEnabled(RideApp.OUTRO, true)
+                                        customLabel = a.label
+                                        customOn = true
+                                        picking = false
+                                    }
+                                    .padding(vertical = 12.dp),
+                            )
+                        }
+                    }
+                },
+            )
+        }
+
+        var record by remember { mutableStateOf(prefs.record) }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Salvar print das ofertas (para ajustar o leitor)", Modifier.weight(1f))
+            Switch(checked = record, onCheckedChange = { record = it; prefs.record = it })
+        }
+        if (record) {
+            Text(
+                "Cada oferta vira um print em Galeria → CalculaCorrida e um texto em Download/CalculaCorrida. " +
+                    "Desligue quando não precisar mais.",
+                color = Muted, fontSize = 13.sp,
+            )
+        }
+
+        Spacer(Modifier.height(4.dp))
+        Text("Outros", color = Muted, fontSize = 13.sp)
+        for (app in RideApp.entries.filter { it != RideApp.OUTRO }) {
             var on by remember { mutableStateOf(prefs.appEnabled(app)) }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(app.label + if (app == RideApp.UBER) " (beta)" else "", Modifier.weight(1f))

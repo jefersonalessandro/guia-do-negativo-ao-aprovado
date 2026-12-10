@@ -26,11 +26,11 @@ object History {
 
     private fun file(ctx: Context) = File(ctx.filesDir, "historico.json")
 
-    fun add(ctx: Context, r: Result) = synchronized(lock) {
+    fun add(ctx: Context, r: Result, label: String = r.offer.app.label) = synchronized(lock) {
         val arr = readArray(ctx)
         val o = JSONObject()
             .put("t", System.currentTimeMillis())
-            .put("app", r.offer.app.label)
+            .put("app", label)
             .put("price", r.offer.price)
             .put("km", r.km)
             .put("min", r.minutes)

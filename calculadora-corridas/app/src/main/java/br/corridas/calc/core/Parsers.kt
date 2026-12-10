@@ -6,6 +6,7 @@ object Parsers {
     fun parse(app: RideApp, lines: List<TextLine>): Offer? = when (app) {
         RideApp.INDRIVE -> InDriveParser.parse(lines)
         RideApp.UBER -> UberParser.parse(lines)
+        RideApp.OUTRO -> GenericParser.parse(lines)
     }
 }
 
@@ -137,5 +138,110 @@ object UberParser {
             tripKm = trip.sumOf { it.second }, tripMin = trip.sumOf { it.first },
             rating = r,
         )
+    }
+}
+
+/**
+ * Leitor genérico, para apps sem leitor próprio (ex.: 77).
+ * Procura o valor "R$ X" (o maior da tela) e os trechos com "min" e "km".
+ */
+object GenericParser {
+    private val price = Regex("""R\$\s*([\d.,]+)(?!\s*/)""")
+    private val minKm = Regex("""(\d{1,3}(?:[.,]\d{1,2})?)\s*min[^\d\n]{0,6}?([\d.,]+)\s*(km|m)\b""", IC)
+    private val kmMin = Regex("""([\d.,]+)\s*(km|m)\b[^\d\n]{0,6}?(\d{1,3}(?:[.,]\d{1,2})?)\s*min""", IC)
+    private val kmOnly = Regex("""(?<![\d.,])([\d.,]+)\s*km\b""", IC)
+    private val minOnly = Regex("""(?<![\d.,])(\d{1,3}(?:[.,]\d{1,2})?)\s*min(?![\w.])""", IC)
+    private val rating = Regex("""(?<![\d.,])([0-5][.,]\d{1,2})(?![\d.,%])""")
+
+    /** A tela parece uma oferta? (tem valor e distância ou tempo) */
+    fun looksLikeOffer(texts: Collection<String>): Boolean {
+        val all = texts.joinToString("\n")
+        return price.containsMatchIn(all) && (kmOnly.containsMatchIn(all) || minOnly.containsMatchIn(all))
+    }
+
+    fun parse(lines: List<TextLine>): Offer? {
+        Parser77.parse(lines, RideApp.OUTRO)?.let { return it }
+        val all = lines.joinToString("\n") { it.text.trim() }
+
+        // Valor: a linha "R$ X" com a maior letra; senão o primeiro "R$ X".
+        val value = lines.filter { it.hasBox && price.containsMatchIn(it.text) && !it.text.contains("/") }
+            .maxByOrNull { it.height }
+            ?.let { l -> price.find(l.text)?.groupValues?.get(1)?.let(::parseBrNumber) }
+            ?: price.findAll(all).mapNotNull { parseBrNumber(it.groupValues[1]) }.firstOrNull { it > 0 }
+            ?: return null
+
+        val legs = mutableListOf<Pair<Double, Double>>() // (minutos, km)
+        for (line in all.lines()) {
+            minKm.findAll(line).forEach { m ->
+                distanceKm(m.groupValues[2], m.groupValues[3])?.let { legs += (parseBrNumber(m.groupValues[1]) ?: 0.0) to it }
+            }
+            if (legs.isEmpty()) kmMin.findAll(line).forEach { m ->
+                distanceKm(m.groupValues[1], m.groupValues[2])?.let { legs += (parseBrNumber(m.groupValues[3]) ?: 0.0) to it }
+            }
+        }
+        if (legs.isEmpty()) {
+            InDriveParser.findLegs(lines).forEach { legs += it.minutes to it.km }
+        }
+
+        val r = rating.findAll(all).mapNotNull { parseBrNumber(it.groupValues[1]) }
+            .firstOrNull { it in 3.0..5.0 }
+
+        if (legs.isNotEmpty()) {
+            val pickup = if (legs.size >= 2) legs.first() else 0.0 to 0.0
+            val trip = if (legs.size >= 2) legs.drop(1) else legs
+            val tripKm = trip.sumOf { it.second }
+            if (tripKm <= 0) return null
+            return Offer(RideApp.OUTRO, value, pickup.second, pickup.first, tripKm, trip.sumOf { it.first }, r)
+        }
+
+        // Sem pares "min + km": soma as distâncias e os tempos que aparecerem (no máximo 2 de cada).
+        val kms = kmOnly.findAll(all).mapNotNull { parseBrNumber(it.groupValues[1]) }.filter { it > 0 }.distinct().take(2).toList()
+        if (kms.isEmpty()) return null
+        val mins = minOnly.findAll(all).mapNotNull { parseBrNumber(it.groupValues[1]) }.filter { it > 0 }.distinct().take(2).toList()
+        return Offer(RideApp.OUTRO, value, 0.0, 0.0, kms.sum(), mins.sum(), r)
+    }
+}
+
+/**
+ * 77 MoveCar. A tela de oferta mostra:
+ *   "KM/R$ = 3.65"  "Hora R$ = 77.65"  "R$ 12,98"  "2.75 km, 7.03 min"
+ * "2.75 km, 7.03 min" é só a corrida. O R$/km e o R$/hora da 77 já contam a busca,
+ * então a busca = total que sai das taxas da 77 - corrida.
+ */
+object Parser77 {
+    private val kmRate = Regex("""KM\s*/\s*R\$\s*[=:]?\s*([\d.,]+)""", IC)
+    private val hourRate = Regex("""Hora\s*R\$\s*[=:]?\s*([\d.,]+)""", IC)
+    private val price = Regex("""^R\$\s*([\d.,]+)$""")
+    private val priceAny = Regex("""R\$\s*([\d.,]*\d)(?!\s*/)""")
+    private val trip = Regex("""([\d.,]+)\s*km\s*[,;·-]?\s*([\d.,]+)\s*min""", IC)
+    private val rating = Regex("""(?<![\d.,])([0-5][.,]\d{1,2})(?![\d.,])""")
+
+    fun isOfferScreen(texts: Collection<String>): Boolean =
+        texts.any { kmRate.containsMatchIn(it) || hourRate.containsMatchIn(it) }
+
+    fun parse(lines: List<TextLine>, app: RideApp): Offer? {
+        val texts = lines.map { it.text.trim() }
+        val all = texts.joinToString("\n")
+        val t = trip.find(all) ?: return null
+        val tripKm = parseBrNumber(t.groupValues[1]) ?: return null
+        val tripMin = parseBrNumber(t.groupValues[2]) ?: return null
+        val rateKm = kmRate.find(all)?.groupValues?.get(1)?.let(::parseBrNumber)
+        val rateHour = hourRate.find(all)?.groupValues?.get(1)?.let(::parseBrNumber)
+        if (rateKm == null && rateHour == null) return null
+
+        val value = texts.firstNotNullOfOrNull { price.find(it)?.groupValues?.get(1)?.let(::parseBrNumber) }
+            ?: texts.filterNot { kmRate.containsMatchIn(it) || hourRate.containsMatchIn(it) }
+                .firstNotNullOfOrNull { l -> priceAny.find(l)?.groupValues?.get(1)?.let(::parseBrNumber) }
+            ?: return null
+        if (value <= 0 || tripKm <= 0) return null
+
+        val totalKm = rateKm?.takeIf { it > 0 }?.let { value / it }
+        val totalMin = rateHour?.takeIf { it > 0 }?.let { value / it * 60 }
+        val pickupKm = totalKm?.let { (it - tripKm).coerceIn(0.0, 30.0) } ?: 0.0
+        val pickupMin = totalMin?.let { (it - tripMin).coerceIn(0.0, 90.0) } ?: 0.0
+
+        val r = rating.findAll(all).mapNotNull { parseBrNumber(it.groupValues[1]) }
+            .firstOrNull { it in 1.0..5.0 && it != rateKm }
+        return Offer(app, value, pickupKm, pickupMin, tripKm, tripMin, r)
     }
 }

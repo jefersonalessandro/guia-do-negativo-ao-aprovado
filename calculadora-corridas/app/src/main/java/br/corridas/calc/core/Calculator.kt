@@ -45,8 +45,8 @@ data class Result(
 ) {
     fun value(m: Metric): Double? = when (m) {
         Metric.PER_KM -> perKm
-        Metric.PER_HOUR -> perHour
-        Metric.PER_MIN -> perMin
+        Metric.PER_HOUR -> perHour.takeIf { minutes > 0 }
+        Metric.PER_MIN -> perMin.takeIf { minutes > 0 }
         Metric.RATING -> offer.rating
         Metric.PROFIT -> profit
         Metric.PROFIT_HOUR -> profitPerHour
@@ -75,10 +75,11 @@ object Calculator {
             else -> Light.RED
         }
 
+        val hasTime = minutes > 0
         val lights = mapOf(
             Metric.PER_KM to goal(perKm, g.perKm),
-            Metric.PER_HOUR to goal(perHour, g.perHour),
-            Metric.PER_MIN to goal(perMin, g.perHour / 60),
+            Metric.PER_HOUR to if (hasTime) goal(perHour, g.perHour) else Light.NONE,
+            Metric.PER_MIN to if (hasTime) goal(perMin, g.perHour / 60) else Light.NONE,
             Metric.RATING to when {
                 o.rating == null || g.minRating <= 0 -> Light.NONE
                 o.rating >= g.minRating -> Light.GREEN

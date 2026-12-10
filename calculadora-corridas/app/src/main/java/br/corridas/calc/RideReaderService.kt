@@ -1,6 +1,9 @@
 package br.corridas.calc
 
 import android.accessibilityservice.AccessibilityService
+import android.content.ContentValues
+import android.os.Environment
+import android.provider.MediaStore
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Rect
@@ -16,6 +19,8 @@ import android.view.accessibility.AccessibilityNodeInfo
 import br.corridas.calc.core.BubbleColor
 import br.corridas.calc.core.Calculator
 import br.corridas.calc.core.Fmt
+import br.corridas.calc.core.GenericParser
+import br.corridas.calc.core.Parser77
 import br.corridas.calc.core.InDriveParser
 import br.corridas.calc.core.Offer
 import br.corridas.calc.core.Parsers
@@ -24,6 +29,8 @@ import br.corridas.calc.core.TextLine
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
@@ -55,6 +62,8 @@ class RideReaderService : AccessibilityService() {
     @Volatile private var lastShotAt = 0L
     @Volatile private var lastSignature = ""
     @Volatile private var lastSignatureAt = 0L
+    @Volatile private var lastRecordAt = 0L
+    @Volatile private var lastRecordKey = ""
     private var tts: TextToSpeech? = null
     private var ttsReady = false
 
@@ -77,7 +86,7 @@ class RideReaderService : AccessibilityService() {
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         val pkg = event?.packageName?.toString() ?: return
-        if (RideApp.fromPackage(pkg) != null) {
+        if (::prefs.isInitialized && RideApp.fromPackage(pkg, prefs.customPackage) != null) {
             try { maybeRead() } catch (_: Throwable) {}
         }
     }
@@ -105,12 +114,20 @@ class RideReaderService : AccessibilityService() {
         if (busy.get() || now - lastShotAt < MIN_INTERVAL_MS) return
 
         val active = rootInActiveWindow ?: return
-        val app = RideApp.fromPackage(active.packageName?.toString()) ?: return
+        val pkg = active.packageName?.toString() ?: return
+        val app = RideApp.fromPackage(pkg, prefs.customPackage) ?: return
         if (!prefs.appEnabled(app)) return
 
-        val nodeTexts = collectTexts(app)
-        // No InDrive dá pra saber pela acessibilidade se é a tela de oferta: economiza bateria.
-        if (app == RideApp.INDRIVE && nodeTexts.size > 5 && !InDriveParser.isOfferScreen(nodeTexts)) return
+        val nodeTexts = collectTexts(pkg)
+        // Quando a acessibilidade já mostra que não é tela de oferta, não tira print: economiza bateria.
+        if (nodeTexts.size > 5) {
+            val offerLike = when (app) {
+                RideApp.INDRIVE -> InDriveParser.isOfferScreen(nodeTexts)
+                RideApp.UBER -> true
+                RideApp.OUTRO -> Parser77.isOfferScreen(nodeTexts) || GenericParser.looksLikeOffer(nodeTexts)
+            }
+            if (!offerLike) return
+        }
 
         if (!busy.compareAndSet(false, true)) return
         lastShotAt = now
@@ -129,7 +146,7 @@ class RideReaderService : AccessibilityService() {
         }
     }
 
-    private fun collectTexts(app: RideApp): List<String> {
+    private fun collectTexts(pkg: String): List<String> {
         val out = ArrayList<String>()
         val roots = try {
             windows.mapNotNull { it.root }
@@ -137,7 +154,7 @@ class RideReaderService : AccessibilityService() {
             listOfNotNull(rootInActiveWindow)
         }
         for (root in roots) {
-            if (root.packageName?.toString() !in app.packages) continue
+            if (root.packageName?.toString() != pkg) continue
             walk(root, out, 0)
         }
         return out
@@ -187,7 +204,9 @@ class RideReaderService : AccessibilityService() {
         }
         nodeTexts.forEach { lines += TextLine(it) }
 
-        val offer = Parsers.parse(app, lines) ?: return
+        val offer = Parsers.parse(app, lines)
+        if (prefs.record) maybeRecord(app, bmp, lines, offer)
+        if (offer == null) return
         val now = SystemClock.uptimeMillis()
         if (offer.signature == lastSignature && now - lastSignatureAt < SAME_OFFER_MS) return
         lastSignature = offer.signature
@@ -199,12 +218,53 @@ class RideReaderService : AccessibilityService() {
         val result = Calculator.evaluate(offer, prefs.goals())
         overlay.show(result, prefs)
         if (!test) {
-            worker.execute { runCatching { History.add(this, result) } }
-            lastStatus = "Última oferta: ${offer.app.label} R$ ${Fmt.money(offer.price)} → " +
+            val label = prefs.label(offer.app)
+            worker.execute { runCatching { History.add(this, result, label) } }
+            lastStatus = "Última oferta: $label R$ ${Fmt.money(offer.price)} → " +
                 "R$ ${Fmt.money(result.perKm)}/km, R$ ${Fmt.money(result.perHour)}/h"
         }
         if (prefs.vibrate) vibrate()
         if (prefs.voice) speak("${Fmt.money(result.perKm)} reais por quilômetro. ${Fmt.money0(result.perHour)} reais por hora.")
+    }
+
+    /** Salva o print e o texto lido de telas de oferta em Imagens/CalculaCorrida e Download/CalculaCorrida. */
+    private fun maybeRecord(app: RideApp, bmp: Bitmap, lines: List<TextLine>, offer: Offer?) {
+        val texts = lines.map { it.text }
+        if (offer == null && !GenericParser.looksLikeOffer(texts) && !Parser77.isOfferScreen(texts)) return
+        val key = offer?.signature ?: texts.joinToString("|").hashCode().toString()
+        val now = SystemClock.uptimeMillis()
+        if (key == lastRecordKey || now - lastRecordAt < 6000) return
+        lastRecordKey = key
+        lastRecordAt = now
+        try {
+            val name = "oferta_" + SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+            val img = ContentValues().apply {
+                put(MediaStore.Images.Media.DISPLAY_NAME, "$name.jpg")
+                put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
+                put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/CalculaCorrida")
+            }
+            contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, img)?.let { uri ->
+                contentResolver.openOutputStream(uri)?.use { bmp.compress(Bitmap.CompressFormat.JPEG, 85, it) }
+            }
+            val report = buildString {
+                appendLine("App: ${prefs.label(app)} (${prefs.customPackage ?: app.packages.firstOrNull()})")
+                appendLine("Leitura: " + (offer?.let {
+                    "R$ ${it.price} | busca ${it.pickupKm} km ${it.pickupMin} min | corrida ${it.tripKm} km ${it.tripMin} min | nota ${it.rating}"
+                } ?: "NÃO ENTENDEU A OFERTA"))
+                appendLine()
+                appendLine("== Texto lido ==")
+                for (l in lines) appendLine("${l.text}    [${l.left},${l.top},${l.right},${l.bottom}] ${l.bubble}")
+            }
+            val txt = ContentValues().apply {
+                put(MediaStore.Downloads.DISPLAY_NAME, "$name.txt")
+                put(MediaStore.Downloads.MIME_TYPE, "text/plain")
+                put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/CalculaCorrida")
+            }
+            contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, txt)?.let { uri ->
+                contentResolver.openOutputStream(uri)?.use { it.write(report.toByteArray()) }
+            }
+        } catch (_: Throwable) {
+        }
     }
 
     private fun vibrate() {
