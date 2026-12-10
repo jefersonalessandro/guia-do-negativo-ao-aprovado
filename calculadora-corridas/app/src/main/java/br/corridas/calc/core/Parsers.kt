@@ -5,8 +5,9 @@ import kotlin.math.abs
 object Parsers {
     fun parse(app: RideApp, lines: List<TextLine>): Offer? = when (app) {
         RideApp.INDRIVE -> InDriveParser.parse(lines)
-        RideApp.UBER -> UberParser.parse(lines)
-        RideApp.OUTRO -> GenericParser.parse(lines)
+        RideApp.UBER -> UberParser.parse(lines) ?: GenericParser.parse(lines, app)
+        RideApp.NOVENTA_NOVE -> GenericParser.parse(lines, app)
+        RideApp.OUTRO -> GenericParser.parse(lines, app)
     }
 }
 
@@ -159,8 +160,8 @@ object GenericParser {
         return price.containsMatchIn(all) && (kmOnly.containsMatchIn(all) || minOnly.containsMatchIn(all))
     }
 
-    fun parse(lines: List<TextLine>): Offer? {
-        Parser77.parse(lines, RideApp.OUTRO)?.let { return it }
+    fun parse(lines: List<TextLine>, app: RideApp = RideApp.OUTRO): Offer? {
+        Parser77.parse(lines, app)?.let { return it }
         val all = lines.joinToString("\n") { it.text.trim() }
 
         // Valor: a linha "R$ X" com a maior letra; senão o primeiro "R$ X".
@@ -191,14 +192,14 @@ object GenericParser {
             val trip = if (legs.size >= 2) legs.drop(1) else legs
             val tripKm = trip.sumOf { it.second }
             if (tripKm <= 0) return null
-            return Offer(RideApp.OUTRO, value, pickup.second, pickup.first, tripKm, trip.sumOf { it.first }, r)
+            return Offer(app, value, pickup.second, pickup.first, tripKm, trip.sumOf { it.first }, r)
         }
 
         // Sem pares "min + km": soma as distâncias e os tempos que aparecerem (no máximo 2 de cada).
         val kms = kmOnly.findAll(all).mapNotNull { parseBrNumber(it.groupValues[1]) }.filter { it > 0 }.distinct().take(2).toList()
         if (kms.isEmpty()) return null
         val mins = minOnly.findAll(all).mapNotNull { parseBrNumber(it.groupValues[1]) }.filter { it > 0 }.distinct().take(2).toList()
-        return Offer(RideApp.OUTRO, value, 0.0, 0.0, kms.sum(), mins.sum(), r)
+        return Offer(app, value, 0.0, 0.0, kms.sum(), mins.sum(), r)
     }
 }
 

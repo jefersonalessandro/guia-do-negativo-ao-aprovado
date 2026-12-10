@@ -70,6 +70,55 @@ import java.util.Locale
 class MainActivity : ComponentActivity() {
     private val refresh = mutableIntStateOf(0)
 
+    // ---------- Atualização ----------
+    val updateText = mutableStateOf("")
+    val updateRelease = mutableStateOf<Updater.Release?>(null)
+    val updating = mutableStateOf(false)
+
+    fun checkUpdate(manual: Boolean) {
+        if (updating.value) return
+        if (manual) updateText.value = "Procurando versão nova..."
+        Thread {
+            val current = Updater.currentBuild(this)
+            val latest = runCatching { Updater.latest() }.getOrNull()
+            runOnUiThread {
+                when {
+                    latest == null -> if (manual) updateText.value = "Sem internet ou sem resposta do GitHub. Tente de novo."
+                    latest.build > current -> {
+                        updateRelease.value = latest
+                        updateText.value = "Versão nova: 1.0.${latest.build} (você tem 1.0.$current)"
+                    }
+                    else -> {
+                        updateRelease.value = null
+                        updateText.value = if (manual) "Você já está na versão mais nova (1.0.$current)." else ""
+                    }
+                }
+            }
+        }.start()
+    }
+
+    fun runUpdate() {
+        val rel = updateRelease.value ?: return
+        if (!packageManager.canRequestPackageInstalls()) {
+            Toast.makeText(this, "Permita \"Instalar apps desconhecidos\" para o Calcula Corrida e volte aqui.", Toast.LENGTH_LONG).show()
+            open(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")))
+            return
+        }
+        updating.value = true
+        updateText.value = "Baixando... 0%"
+        Thread {
+            try {
+                val apk = Updater.download(this, rel.url) { pct -> runOnUiThread { updateText.value = "Baixando... $pct%" } }
+                runOnUiThread { updateText.value = "Instalando... confirme na tela do Android." }
+                Updater.install(this, apk)
+            } catch (e: Exception) {
+                runOnUiThread { updateText.value = "Falhou: ${e.message}. Tente de novo." }
+            } finally {
+                runOnUiThread { updating.value = false }
+            }
+        }.start()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val prefs = Prefs(this)
@@ -160,6 +209,7 @@ private fun Screen(prefs: Prefs, refresh: Int) {
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         Text("Calcula Corrida", fontSize = 28.sp, fontWeight = FontWeight.Bold, color = Color(0xFF22C55E))
+        UpdateSection(act)
 
         // refresh força recalcular quando volta das Configurações
         val accOn = remember(refresh) { act.accessibilityOn() }
@@ -177,6 +227,30 @@ private fun Screen(prefs: Prefs, refresh: Int) {
             color = Muted, fontSize = 12.sp,
         )
         Spacer(Modifier.height(24.dp))
+    }
+}
+
+@Composable
+private fun UpdateSection(act: MainActivity) {
+    androidx.compose.runtime.LaunchedEffect(Unit) { act.checkUpdate(manual = false) }
+    val text = act.updateText.value
+    val rel = act.updateRelease.value
+    val busy = act.updating.value
+    if (rel != null) {
+        Section("Atualização disponível") {
+            Text(text)
+            Button(
+                onClick = { act.runUpdate() },
+                enabled = !busy,
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF22C55E)),
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text("Atualizar agora", color = Color.Black, fontWeight = FontWeight.Bold) }
+        }
+    } else {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(text, Modifier.weight(1f), color = Muted, fontSize = 13.sp)
+            TextButton(onClick = { act.checkUpdate(manual = true) }, enabled = !busy) { Text("Verificar atualização") }
+        }
     }
 }
 
@@ -306,7 +380,7 @@ private fun AppsSection(prefs: Prefs, act: MainActivity) {
         for (app in RideApp.entries.filter { it != RideApp.OUTRO }) {
             var on by remember { mutableStateOf(prefs.appEnabled(app)) }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(app.label + if (app == RideApp.UBER) " (beta)" else "", Modifier.weight(1f))
+                Text(app.label + if (app == RideApp.INDRIVE) "" else " (beta)", Modifier.weight(1f))
                 Switch(checked = on, onCheckedChange = { on = it; prefs.setAppEnabled(app, it) })
             }
         }

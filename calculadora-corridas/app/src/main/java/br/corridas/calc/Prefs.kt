@@ -18,7 +18,7 @@ class Prefs(context: Context) {
 
     var enabled: Boolean get() = b("enabled", true); set(v) = setB("enabled", v)
 
-    fun appEnabled(app: RideApp): Boolean = b("app_${app.name}", app != RideApp.UBER)
+    fun appEnabled(app: RideApp): Boolean = b("app_${app.name}", true)
 
     /** App extra escolhido na lista (ex.: 77). */
     var customPackage: String?

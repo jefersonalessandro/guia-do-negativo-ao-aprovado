@@ -124,6 +124,7 @@ class RideReaderService : AccessibilityService() {
             val offerLike = when (app) {
                 RideApp.INDRIVE -> InDriveParser.isOfferScreen(nodeTexts)
                 RideApp.UBER -> true
+                RideApp.NOVENTA_NOVE -> GenericParser.looksLikeOffer(nodeTexts)
                 RideApp.OUTRO -> Parser77.isOfferScreen(nodeTexts) || GenericParser.looksLikeOffer(nodeTexts)
             }
             if (!offerLike) return

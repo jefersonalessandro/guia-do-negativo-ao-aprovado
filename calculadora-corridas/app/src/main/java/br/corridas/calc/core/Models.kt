@@ -22,6 +22,7 @@ enum class BubbleColor { BLUE, GREEN, UNKNOWN }
 enum class RideApp(val label: String, val packages: List<String>) {
     INDRIVE("InDrive", listOf("sinet.startup.inDriver")),
     UBER("Uber", listOf("com.ubercab.driver")),
+    NOVENTA_NOVE("99", listOf("com.app99.driver")),
     /** App escolhido pelo usuário na lista (ex.: 77). Lido com o leitor genérico. */
     OUTRO("Outro app", emptyList()),
     ;
