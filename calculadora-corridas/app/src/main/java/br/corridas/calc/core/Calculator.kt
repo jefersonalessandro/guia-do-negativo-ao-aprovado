@@ -17,16 +17,28 @@ enum class Metric(val key: String, val label: String) {
     }
 }
 
+/**
+ * Semáforo (igual ao GigU):
+ *  verde    = igual ou acima do IDEAL
+ *  amarelo  = abaixo do ideal, mas igual ou acima do MÍNIMO
+ *  vermelho = abaixo do MÍNIMO
+ */
 data class Goals(
+    /** R$/km ideal (verde). */
     val perKm: Double = 2.0,
+    /** R$/km mínimo: abaixo disso fica vermelho. */
+    val perKmMin: Double = 1.7,
+    /** R$/hora ideal (verde). */
     val perHour: Double = 60.0,
+    /** R$/hora mínimo: abaixo disso fica vermelho. */
+    val perHourMin: Double = 50.0,
     val minFare: Double = 0.0,
     val minRating: Double = 4.9,
     /** Custo do carro por km (combustível + manutenção). 0 = não calcula lucro. */
     val costPerKm: Double = 0.0,
     /** Somar a busca (ir até o passageiro) na conta. */
     val includePickup: Boolean = true,
-    /** Acima desta fração da meta fica amarelo. */
+    /** Se o mínimo não for informado (0), o amarelo começa nesta fração do ideal. */
     val yellowFrom: Double = 0.85,
 )
 
@@ -68,25 +80,28 @@ object Calculator {
         val profitPerHour = profit?.let { if (totalMin > 0) it / totalMin * 60 else null }
         val profitPct = profit?.let { if (o.price > 0) it / o.price * 100 else null }
 
-        fun goal(v: Double, target: Double) = when {
-            target <= 0 -> Light.NONE
-            v >= target -> Light.GREEN
-            v >= target * g.yellowFrom -> Light.YELLOW
-            else -> Light.RED
+        fun goal(v: Double, ideal: Double, minimum: Double): Light {
+            if (ideal <= 0) return Light.NONE
+            val min = if (minimum > 0) minOf(minimum, ideal) else ideal * g.yellowFrom
+            return when {
+                v >= ideal -> Light.GREEN
+                v >= min -> Light.YELLOW
+                else -> Light.RED
+            }
         }
 
         val hasTime = minutes > 0
         val lights = mapOf(
-            Metric.PER_KM to goal(perKm, g.perKm),
-            Metric.PER_HOUR to if (hasTime) goal(perHour, g.perHour) else Light.NONE,
-            Metric.PER_MIN to if (hasTime) goal(perMin, g.perHour / 60) else Light.NONE,
+            Metric.PER_KM to goal(perKm, g.perKm, g.perKmMin),
+            Metric.PER_HOUR to if (hasTime) goal(perHour, g.perHour, g.perHourMin) else Light.NONE,
+            Metric.PER_MIN to if (hasTime) goal(perMin, g.perHour / 60, g.perHourMin / 60) else Light.NONE,
             Metric.RATING to when {
                 o.rating == null || g.minRating <= 0 -> Light.NONE
                 o.rating >= g.minRating -> Light.GREEN
                 else -> Light.RED
             },
             Metric.PROFIT to signLight(profit),
-            Metric.PROFIT_HOUR to (profitPerHour?.let { goal(it, g.perHour) } ?: Light.NONE),
+            Metric.PROFIT_HOUR to (profitPerHour?.let { goal(it, g.perHour, g.perHourMin) } ?: Light.NONE),
             Metric.PROFIT_PCT to signLight(profit),
         )
 

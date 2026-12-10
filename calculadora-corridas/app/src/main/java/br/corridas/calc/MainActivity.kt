@@ -279,12 +279,30 @@ private fun StatusLine(ok: Boolean, text: String, action: String, onClick: () ->
 
 @Composable
 private fun StatusSection(prefs: Prefs, accOn: Boolean, batOk: Boolean, act: MainActivity, refresh: Int) {
-    var enabled by remember { mutableStateOf(prefs.enabled) }
+    var enabled by remember(refresh) { mutableStateOf(prefs.enabled) }
+    var bubble by remember { mutableStateOf(prefs.bubble) }
     Section("Leitor de ofertas") {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(if (enabled) "Ligado" else "Desligado", Modifier.weight(1f), fontSize = 16.sp)
-            Switch(checked = enabled, onCheckedChange = { enabled = it; prefs.enabled = it })
+            Text(if (enabled) "Leitura ligada" else "Leitura desligada", Modifier.weight(1f), fontSize = 16.sp)
+            Switch(checked = enabled, onCheckedChange = {
+                enabled = it
+                val s = RideReaderService.instance
+                if (s != null) s.setReading(it) else prefs.enabled = it
+            })
         }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Mostrar balão na tela", Modifier.weight(1f))
+            Switch(checked = bubble, onCheckedChange = {
+                bubble = it
+                prefs.bubble = it
+                RideReaderService.instance?.syncBubble()
+            })
+        }
+        Text(
+            "Balão: toque para ligar (verde) ou desligar (cinza) a leitura. Arraste para mudar de lugar. " +
+                "Segure para abrir este app. Desligado, o app não lê nada da tela.",
+            color = Muted, fontSize = 13.sp,
+        )
         StatusLine(accOn, "Acessibilidade", "Ativar") { act.openAccessibility() }
         StatusLine(batOk, "Bateria sem restrição", "Liberar") { act.askBattery() }
         if (!accOn) {
@@ -409,9 +427,16 @@ private fun NumberField(label: String, initial: Float, suffix: String, onChange:
 @Composable
 private fun GoalsSection(prefs: Prefs) {
     Section("Metas (semáforo)") {
-        Text("Verde: bateu a meta. Amarelo: chegou perto (85%). Vermelho: abaixo.", color = Muted, fontSize = 13.sp)
-        NumberField("Meta por km", prefs.goalKm, "R$/km") { prefs.goalKm = it }
-        NumberField("Meta por hora", prefs.goalHour, "R$/h") { prefs.goalHour = it }
+        Text(
+            "Verde: igual ou acima do ideal (corrida boa).\n" +
+                "Amarelo: abaixo do ideal, mas acima do mínimo.\n" +
+                "Vermelho: abaixo do mínimo.",
+            color = Muted, fontSize = 13.sp,
+        )
+        NumberField("R$/km ideal (verde)", prefs.goalKm, "R$/km") { prefs.goalKm = it }
+        NumberField("R$/km mínimo (abaixo = vermelho)", prefs.goalKmMin, "R$/km") { prefs.goalKmMin = it }
+        NumberField("R$/hora ideal (verde)", prefs.goalHour, "R$/h") { prefs.goalHour = it }
+        NumberField("R$/hora mínimo (abaixo = vermelho)", prefs.goalHourMin, "R$/h") { prefs.goalHourMin = it }
         NumberField("Valor mínimo da corrida (0 = sem mínimo)", prefs.minFare, "R$") { prefs.minFare = it }
         NumberField("Nota mínima do passageiro (0 = ignorar)", prefs.minRating, "★") { prefs.minRating = it }
         var pickup by remember { mutableStateOf(prefs.includePickup) }

@@ -2,6 +2,8 @@ package br.corridas.calc
 
 import android.accessibilityservice.AccessibilityService
 import android.content.ContentValues
+import android.content.Intent
+import android.widget.Toast
 import android.os.Environment
 import android.provider.MediaStore
 import android.graphics.Bitmap
@@ -55,6 +57,7 @@ class RideReaderService : AccessibilityService() {
 
     private lateinit var prefs: Prefs
     private lateinit var overlay: OverlayCard
+    private lateinit var bubble: Bubble
     private val handler = Handler(Looper.getMainLooper())
     private val worker = Executors.newSingleThreadExecutor()
     private val recognizer by lazy { TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS) }
@@ -79,9 +82,11 @@ class RideReaderService : AccessibilityService() {
         instance = this
         prefs = Prefs(this)
         overlay = OverlayCard(this)
+        bubble = Bubble(this, prefs, onToggle = { toggleReading() }, onLongPress = { openApp() })
+        bubble.sync()
         handler.removeCallbacks(tick)
         handler.postDelayed(tick, TICK_MS)
-        lastStatus = "Leitor ligado. Abra o InDrive ou a Uber."
+        lastStatus = if (prefs.enabled) "Leitura ligada." else "Leitura desligada. Toque no balão para ligar."
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
@@ -93,9 +98,36 @@ class RideReaderService : AccessibilityService() {
 
     override fun onInterrupt() {}
 
+    /** Liga/desliga a leitura (toque no balão ou chave no app). */
+    fun toggleReading() {
+        setReading(!prefs.enabled)
+        Toast.makeText(this, if (prefs.enabled) "Calcula Corrida: leitura LIGADA" else "Calcula Corrida: leitura DESLIGADA", Toast.LENGTH_SHORT).show()
+        if (prefs.vibrate) vibrate()
+    }
+
+    fun setReading(on: Boolean) {
+        prefs.enabled = on
+        if (!on) overlay.hide()
+        lastSignature = ""
+        lastStatus = if (on) "Leitura ligada." else "Leitura desligada. Toque no balão para ligar."
+        bubble.sync()
+    }
+
+    /** Chamado pelo app quando muda as configurações do balão. */
+    fun syncBubble() {
+        if (::bubble.isInitialized) bubble.sync()
+    }
+
+    private fun openApp() {
+        runCatching {
+            startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }
+    }
+
     override fun onDestroy() {
         instance = null
         handler.removeCallbacksAndMessages(null)
+        if (::bubble.isInitialized) bubble.remove()
         if (::overlay.isInitialized) overlay.hide()
         tts?.shutdown()
         worker.shutdown()
@@ -197,10 +229,12 @@ class RideReaderService : AccessibilityService() {
 
     private fun handleText(app: RideApp, text: com.google.mlkit.vision.text.Text, bmp: Bitmap, nodeTexts: List<String>) {
         val card = overlay.bounds
+        val ball = bubble.bounds
         val lines = ArrayList<TextLine>()
         for (block in text.textBlocks) for (line in block.lines) {
             val b = line.boundingBox ?: continue
             if (card != null && Rect.intersects(card, b)) continue
+            if (ball != null && Rect.intersects(ball, b)) continue
             lines += TextLine(line.text, b.left, b.top, b.right, b.bottom, bubbleColor(bmp, b))
         }
         nodeTexts.forEach { lines += TextLine(it) }

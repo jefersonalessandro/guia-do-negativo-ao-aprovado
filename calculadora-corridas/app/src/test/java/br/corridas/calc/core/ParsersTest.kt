@@ -108,6 +108,20 @@ class ParsersTest {
         assertEquals(Light.YELLOW, r.overall)
     }
 
+    @Test fun semaforo_ideal_e_minimo() {
+        val o = Offer(RideApp.OUTRO, 10.0, 0.0, 0.0, 5.0, 10.0)   // R$ 2,00/km e R$ 60/h
+        val g = Goals(perKm = 2.5, perKmMin = 1.8, perHour = 50.0, perHourMin = 40.0, minRating = 0.0)
+        val r = Calculator.evaluate(o, g)
+        assertEquals(Light.YELLOW, r.lights[Metric.PER_KM])   // entre mínimo e ideal
+        assertEquals(Light.GREEN, r.lights[Metric.PER_HOUR])  // acima do ideal
+        assertEquals(Light.YELLOW, r.overall)
+        val ruim = Calculator.evaluate(o, g.copy(perKmMin = 2.2))
+        assertEquals(Light.RED, ruim.lights[Metric.PER_KM])   // abaixo do mínimo
+        assertEquals(Light.RED, ruim.overall)
+        val bom = Calculator.evaluate(o, g.copy(perKm = 2.0))
+        assertEquals(Light.GREEN, bom.overall)               // igual ao ideal = verde
+    }
+
     @Test fun lucro() {
         val o = Offer(RideApp.INDRIVE, 21.0, 0.621, 2.0, 5.5, 11.0, 4.97)
         val r = Calculator.evaluate(o, Goals(costPerKm = 0.80))

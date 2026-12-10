@@ -16,7 +16,13 @@ class Prefs(context: Context) {
     private fun i(key: String, def: Int) = sp.getInt(key, def)
     private fun setI(key: String, v: Int) = sp.edit().putInt(key, v).apply()
 
-    var enabled: Boolean get() = b("enabled", true); set(v) = setB("enabled", v)
+    /** Leitura ligada (pelo balão ou pelo app). Começa desligada. */
+    var enabled: Boolean get() = b("reading", false); set(v) = setB("reading", v)
+
+    /** Mostrar o balão flutuante para ligar/desligar a leitura. */
+    var bubble: Boolean get() = b("bubble", true); set(v) = setB("bubble", v)
+    var bubbleX: Int get() = i("bubble_x", -1); set(v) = setI("bubble_x", v)
+    var bubbleY: Int get() = i("bubble_y", -1); set(v) = setI("bubble_y", v)
 
     fun appEnabled(app: RideApp): Boolean = b("app_${app.name}", true)
 
@@ -36,7 +42,9 @@ class Prefs(context: Context) {
 
     // Metas
     var goalKm: Float get() = f("goal_km", 2.0f); set(v) = setF("goal_km", v)
+    var goalKmMin: Float get() = f("goal_km_min", 1.7f); set(v) = setF("goal_km_min", v)
     var goalHour: Float get() = f("goal_hour", 60f); set(v) = setF("goal_hour", v)
+    var goalHourMin: Float get() = f("goal_hour_min", 50f); set(v) = setF("goal_hour_min", v)
     var minFare: Float get() = f("min_fare", 0f); set(v) = setF("min_fare", v)
     var minRating: Float get() = f("min_rating", 4.9f); set(v) = setF("min_rating", v)
     var includePickup: Boolean get() = b("include_pickup", true); set(v) = setB("include_pickup", v)
@@ -69,7 +77,9 @@ class Prefs(context: Context) {
 
     fun goals() = Goals(
         perKm = goalKm.toDouble(),
+        perKmMin = goalKmMin.toDouble(),
         perHour = goalHour.toDouble(),
+        perHourMin = goalHourMin.toDouble(),
         minFare = minFare.toDouble(),
         minRating = minRating.toDouble(),
         costPerKm = costPerKm,
