@@ -80,10 +80,12 @@ class MainActivity : ComponentActivity() {
         if (manual) updateText.value = "Procurando versão nova..."
         Thread {
             val current = Updater.currentBuild(this)
-            val latest = runCatching { Updater.latest() }.getOrNull()
+            val result = runCatching { Updater.latest() }
+            val latest = result.getOrNull()
             runOnUiThread {
                 when {
-                    latest == null -> if (manual) updateText.value = "Sem internet ou sem resposta do GitHub. Tente de novo."
+                    latest == null -> if (manual) updateText.value =
+                        "Não consegui verificar (${result.exceptionOrNull()?.message}). Tente de novo."
                     latest.build > current -> {
                         updateRelease.value = latest
                         updateText.value = "Versão nova: 1.0.${latest.build} (você tem 1.0.$current)"

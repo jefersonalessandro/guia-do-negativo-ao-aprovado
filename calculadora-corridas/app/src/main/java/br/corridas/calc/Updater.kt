@@ -17,34 +17,63 @@ import java.net.URL
  * baixa o APK e manda instalar por cima (você só confirma na tela do Android).
  */
 object Updater {
-    private const val LATEST =
-        "https://api.github.com/repos/jefersonalessandro/guia-do-negativo-ao-aprovado/releases/latest"
+    private const val REPO = "jefersonalessandro/guia-do-negativo-ao-aprovado"
+    private const val UA = "CalculaCorrida-Android"
 
     data class Release(val build: Long, val name: String, val url: String)
 
     fun currentBuild(ctx: Context): Long =
         ctx.packageManager.getPackageInfo(ctx.packageName, 0).longVersionCode
 
-    /** Chamar fora da thread principal. */
-    fun latest(): Release? {
-        val c = URL(LATEST).openConnection() as HttpURLConnection
-        c.setRequestProperty("Accept", "application/vnd.github+json")
+    /**
+     * Descobre a versão mais nova. Chamar fora da thread principal.
+     * Usa o redirecionamento de github.com/.../releases/latest (sem limite de consultas);
+     * se não der, tenta a API do GitHub. Em caso de erro, lança uma exceção com o motivo.
+     */
+    fun latest(): Release {
+        val viaSite = runCatching { latestFromSite() }
+        viaSite.getOrNull()?.let { return it }
+        val viaApi = runCatching { latestFromApi() }
+        viaApi.getOrNull()?.let { return it }
+        throw java.io.IOException(
+            "site: ${viaSite.exceptionOrNull()?.message}; api: ${viaApi.exceptionOrNull()?.message}",
+        )
+    }
+
+    private fun fromTag(tag: String, name: String = tag): Release {
+        if (!tag.startsWith("calcula-corrida-")) throw java.io.IOException("versão inesperada: $tag")
+        val build = Regex("""(\d+)$""").find(tag)?.value?.toLongOrNull()
+            ?: throw java.io.IOException("versão inesperada: $tag")
+        val url = "https://github.com/$REPO/releases/download/$tag/CalculaCorrida-1.0.$build.apk"
+        return Release(build, name, url)
+    }
+
+    private fun latestFromSite(): Release {
+        val c = URL("https://github.com/$REPO/releases/latest").openConnection() as HttpURLConnection
+        c.instanceFollowRedirects = false
+        c.setRequestProperty("User-Agent", UA)
         c.connectTimeout = 15000
         c.readTimeout = 15000
         try {
-            if (c.responseCode != 200) return null
+            val code = c.responseCode
+            val loc = c.getHeaderField("Location") ?: throw java.io.IOException("HTTP $code sem redirecionamento")
+            return fromTag(loc.substringAfterLast("/tag/"))
+        } finally {
+            c.disconnect()
+        }
+    }
+
+    private fun latestFromApi(): Release {
+        val c = URL("https://api.github.com/repos/$REPO/releases/latest").openConnection() as HttpURLConnection
+        c.setRequestProperty("Accept", "application/vnd.github+json")
+        c.setRequestProperty("User-Agent", UA)
+        c.connectTimeout = 15000
+        c.readTimeout = 15000
+        try {
+            val code = c.responseCode
+            if (code != 200) throw java.io.IOException("HTTP $code")
             val j = JSONObject(c.inputStream.bufferedReader().readText())
-            val tag = j.optString("tag_name")
-            if (!tag.startsWith("calcula-corrida-")) return null
-            val build = Regex("""(\d+)$""").find(tag)?.value?.toLongOrNull() ?: return null
-            val assets = j.getJSONArray("assets")
-            for (i in 0 until assets.length()) {
-                val a = assets.getJSONObject(i)
-                if (a.optString("name").endsWith(".apk")) {
-                    return Release(build, j.optString("name", tag), a.getString("browser_download_url"))
-                }
-            }
-            return null
+            return fromTag(j.optString("tag_name"), j.optString("name"))
         } finally {
             c.disconnect()
         }
@@ -57,7 +86,9 @@ object Updater {
         c.connectTimeout = 20000
         c.readTimeout = 30000
         c.instanceFollowRedirects = true
+        c.setRequestProperty("User-Agent", UA)
         try {
+            if (c.responseCode != 200) throw java.io.IOException("download HTTP ${c.responseCode}")
             val total = c.contentLengthLong
             c.inputStream.use { input ->
                 out.outputStream().use { o ->
