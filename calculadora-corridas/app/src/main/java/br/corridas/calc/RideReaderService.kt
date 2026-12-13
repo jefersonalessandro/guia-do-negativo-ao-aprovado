@@ -27,6 +27,7 @@ import br.corridas.calc.core.InDriveParser
 import br.corridas.calc.core.Offer
 import br.corridas.calc.core.Parsers
 import br.corridas.calc.core.RideApp
+import br.corridas.calc.core.ScreenFilter
 import br.corridas.calc.core.TextLine
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
@@ -160,6 +161,7 @@ class RideReaderService : AccessibilityService() {
                 RideApp.OUTRO -> Parser77.isOfferScreen(nodeTexts) || GenericParser.looksLikeOffer(nodeTexts)
             }
             if (!offerLike) return
+            if (ScreenFilter.kind(app, nodeTexts, strict77(app)) == ScreenFilter.Kind.LIST) return
         }
 
         if (!busy.compareAndSet(false, true)) return
@@ -178,6 +180,9 @@ class RideReaderService : AccessibilityService() {
             busy.set(false)
         }
     }
+
+    private fun strict77(app: RideApp): Boolean =
+        app == RideApp.OUTRO && ScreenFilter.is77(prefs.customLabel, prefs.customPackage)
 
     private fun collectTexts(pkg: String): List<String> {
         val out = ArrayList<String>()
@@ -239,7 +244,9 @@ class RideReaderService : AccessibilityService() {
         }
         nodeTexts.forEach { lines += TextLine(it) }
 
-        val offer = Parsers.parse(app, lines)
+        // Só calcula a oferta aberta (a que tocou / que você abriu): ignora tela de espera e lista de corridas.
+        val kind = ScreenFilter.kind(app, lines.map { it.text }, strict77(app))
+        val offer = if (kind == ScreenFilter.Kind.OFFER) Parsers.parse(app, lines) else null
         if (prefs.record) maybeRecord(app, bmp, lines, offer)
         if (offer == null) return
         val now = SystemClock.uptimeMillis()
