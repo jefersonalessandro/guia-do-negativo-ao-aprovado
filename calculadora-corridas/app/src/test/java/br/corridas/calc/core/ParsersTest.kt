@@ -276,6 +276,17 @@ class ParsersTest {
         assertEquals(Light.GREEN, bom.overall)               // igual ao ideal = verde
     }
 
+    /** Barrinhas verdes = borda verde. Nota baixa vira aviso escrito, não pinta a borda. */
+    @Test fun nota_baixa_nao_pinta_a_borda() {
+        val o = Offer(RideApp.INDRIVE, 17.0, 2.5, 5.0, 4.8, 11.0, 4.83)   // 2,33/km e 63,75/h
+        val r = Calculator.evaluate(o, Goals(perKm = 2.0, perHour = 60.0, minRating = 4.9, minFare = 20.0))
+        assertEquals(Light.GREEN, r.lights[Metric.PER_KM])
+        assertEquals(Light.GREEN, r.lights[Metric.PER_HOUR])
+        assertEquals(Light.GREEN, r.overall)
+        assertEquals(2, r.warnings.size)
+        assertEquals("7,3km", Fmt.km(r.km))   // 2,5 de busca + 4,8 de corrida
+    }
+
     @Test fun lucro() {
         val o = Offer(RideApp.INDRIVE, 21.0, 0.621, 2.0, 5.5, 11.0, 4.97)
         val r = Calculator.evaluate(o, Goals(costPerKm = 0.80))

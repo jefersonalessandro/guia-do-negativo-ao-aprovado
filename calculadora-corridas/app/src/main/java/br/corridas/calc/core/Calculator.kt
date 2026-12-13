@@ -53,7 +53,10 @@ data class Result(
     val profitPerHour: Double?,
     val profitPct: Double?,
     val lights: Map<Metric, Light>,
+    /** Cor da borda: a pior entre R$/km e R$/hora (as barrinhas do card). */
     val overall: Light,
+    /** Avisos que não mudam a cor (nota do passageiro, tarifa mínima). */
+    val warnings: List<String> = emptyList(),
 ) {
     fun value(m: Metric): Double? = when (m) {
         Metric.PER_KM -> perKm
@@ -105,12 +108,17 @@ object Calculator {
             Metric.PROFIT_PCT to signLight(profit),
         )
 
-        val decisive = mutableListOf(lights.getValue(Metric.PER_KM), lights.getValue(Metric.PER_HOUR))
-        decisive += lights.getValue(Metric.RATING)
-        if (g.minFare > 0) decisive += if (o.price >= g.minFare) Light.GREEN else Light.RED
-        val overall = worst(decisive)
+        // A borda segue as barrinhas (R$/km e R$/hora). Nota e tarifa mínima viram aviso escrito,
+        // para não pintar de vermelho uma corrida com as barrinhas verdes.
+        val overall = worst(listOf(lights.getValue(Metric.PER_KM), lights.getValue(Metric.PER_HOUR)))
+        val warnings = buildList {
+            if (lights.getValue(Metric.RATING) == Light.RED && o.rating != null) {
+                add("nota ${Fmt.rating(o.rating)} (mínimo ${Fmt.rating(g.minRating)})")
+            }
+            if (g.minFare > 0 && o.price < g.minFare) add("abaixo da tarifa mínima R$ ${Fmt.money(g.minFare)}")
+        }
 
-        return Result(o, km, minutes, perKm, perHour, perMin, profit, profitPerHour, profitPct, lights, overall)
+        return Result(o, km, minutes, perKm, perHour, perMin, profit, profitPerHour, profitPct, lights, overall, warnings)
     }
 
     private fun signLight(v: Double?) = when {

@@ -119,6 +119,13 @@ class OverlayCard(private val ctx: Context) {
                 }
             }
         }
+        if (r.warnings.isNotEmpty()) root.addView(TextView(ctx).apply {
+            text = "⚠ " + r.warnings.joinToString(" · ")
+            setTextColor(Color.parseColor("#FCA5A5"))
+            setTypeface(typeface, Typeface.BOLD)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, font * 0.95f)
+            setPadding(0, dp(6f), 0, 0)
+        })
         root.addView(TextView(ctx).apply {
             text = details
             setTextColor(Color.parseColor("#E2E8F0"))
