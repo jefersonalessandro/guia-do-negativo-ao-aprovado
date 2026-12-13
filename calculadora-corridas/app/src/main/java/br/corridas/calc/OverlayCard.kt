@@ -99,11 +99,25 @@ class OverlayCard(private val ctx: Context) {
         }
         root.addView(row)
 
+        val o = r.offer
+        val est = if (o.estimated) "~" else ""
+        fun min(m: Double) = "${Math.round(m)}min"
+        val withPickup = prefs.includePickup
         val details = buildString {
-            append(prefs.label(r.offer.app)).append(" · R$ ").append(Fmt.money(r.offer.price))
-            append(" · ").append(if (r.offer.estimated) "~" else "").append(Fmt.duration(r.minutes))
-            append(" · ").append(Fmt.km(r.km))
+            append(prefs.label(o.app)).append(" · R$ ").append(Fmt.money(o.price))
+            append(" · ").append(Fmt.km(r.km)).append(" · ").append(est).append(Fmt.duration(r.minutes))
             r.profit?.let { append(" · lucro R$ ").append(Fmt.money(it)) }
+            // De onde saiu cada número: busca (balão azul) + corrida (balão verde).
+            if (o.pickupKm > 0 || o.pickupMin > 0) {
+                append("\n")
+                if (withPickup) {
+                    append("busca ").append(Fmt.km(o.pickupKm)).append(" ").append(min(o.pickupMin))
+                    append(" + corrida ").append(Fmt.km(o.tripKm)).append(" ").append(min(o.tripMin))
+                } else {
+                    append("corrida ").append(Fmt.km(o.tripKm)).append(" ").append(min(o.tripMin))
+                    append(" (busca ").append(Fmt.km(o.pickupKm)).append(" fora da conta)")
+                }
+            }
         }
         root.addView(TextView(ctx).apply {
             text = details

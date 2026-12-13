@@ -82,14 +82,15 @@ object InDriveParser {
         val blue = legs.filter { it.color == BubbleColor.BLUE }
         val green = legs.filter { it.color == BubbleColor.GREEN }
 
-        // Busca com tempo.
-        var pickup: Leg? = when {
-            approxKm != null -> legs.filter { near(it.km, approxKm) }
-                .sortedWith(compareBy({ if (it.color == BubbleColor.BLUE) 0 else if (it.color == BubbleColor.GREEN) 2 else 1 }, { abs(it.km - approxKm) }))
-                .firstOrNull()
-            blue.size == 1 -> blue[0]
-            else -> null
-        }
+        // A rota até o passageiro nunca é menor que a linha reta ("~X km"). Balão bem abaixo do
+        // "~" foi lido errado.
+        fun plausible(km: Double) = approxKm == null || km >= approxKm * 0.8
+        // Busca com tempo: o balão AZUL é a rota de verdade e manda. O "~X km" do painel é aproximado
+        // (pode ser bem menor que a rota) e só serve para achar a busca quando não há cor.
+        var pickup: Leg? = blue.filter { plausible(it.km) }
+            .minByOrNull { if (approxKm != null) abs(it.km - approxKm) else 0.0 }
+            ?: if (approxKm != null) legs.filter { it.color == BubbleColor.UNKNOWN && near(it.km, approxKm) }
+                .minByOrNull { abs(it.km - approxKm) } else null
         // Viagem com tempo.
         var trip: Leg? = green.firstOrNull { it != pickup }
             ?: legs.filter { it != pickup && it.color != BubbleColor.BLUE }.maxByOrNull { it.km }
@@ -114,8 +115,8 @@ object InDriveParser {
             estimated = true
         }
         if (pickup == null) {
-            val km = approxKm
-                ?: lone.firstOrNull { it.color == BubbleColor.BLUE }?.km
+            val km = lone.firstOrNull { it.color == BubbleColor.BLUE && plausible(it.km) }?.km
+                ?: approxKm
                 ?: return null
             // Usa o tempo do balão azul se ele foi lido com a mesma distância; senão estima.
             pickup = Leg(estimate(km, trip), km, BubbleColor.BLUE)

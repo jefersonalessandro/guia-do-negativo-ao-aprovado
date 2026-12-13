@@ -219,6 +219,23 @@ class ParsersTest {
         assertEquals("82,50", Fmt.money(r.perHour))
     }
 
+    /** "~2 km" no painel, mas a rota da busca (balão azul) é 5 km: vale o balão. */
+    @Test fun indrive_rota_da_busca_maior_que_o_til() {
+        val lines = listOf(
+            l("Pedido de viagem", 188, 205, 525, 60),
+            l("10 min", 575, 190, 110, c = BubbleColor.BLUE), l("5,0 km", 575, 250, 115, c = BubbleColor.BLUE),
+            l("13 min", 100, 437, 110, c = BubbleColor.GREEN), l("5,5 km", 100, 495, 115, c = BubbleColor.GREEN),
+            l("R$ 1,6/km ~2,0 km", 147, 752, 360),
+            l("R$ 16,50", 147, 825, 250, 55),
+            l("Aceitar por R$ 16,50", 210, 1380, 480, 50),
+        )
+        val o = InDriveParser.parse(lines)!!
+        assertEquals(5.0, o.pickupKm, 0.001)
+        assertEquals(10.0, o.pickupMin, 0.001)
+        assertEquals(5.5, o.tripKm, 0.001)
+        assertEquals(false, o.estimated)
+    }
+
     @Test fun indrive_fora_da_tela_de_oferta() {
         assertNull(InDriveParser.parse(listOf(l("Online", 400, 120), l("350 m", 200, 120))))
     }
