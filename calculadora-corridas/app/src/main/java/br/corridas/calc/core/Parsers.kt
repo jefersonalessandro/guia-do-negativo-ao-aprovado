@@ -30,6 +30,10 @@ object InDriveParser {
 
     data class Leg(val minutes: Double, val km: Double, val color: BubbleColor)
 
+    /** Valor do botão "Aceitar por R$ X" (identifica a oferta mesmo com parte da tela coberta). */
+    fun acceptPrice(texts: Collection<String>): Double? =
+        texts.firstNotNullOfOrNull { accept.find(it)?.groupValues?.get(1)?.let(::parseBrNumber) }
+
     fun isOfferScreen(texts: Collection<String>): Boolean =
         texts.any { accept.containsMatchIn(it) || it.contains("Pedido de viagem", true) }
 

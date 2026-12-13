@@ -172,6 +172,25 @@ class ParsersTest {
         assertEquals(RideApp.OUTRO, RideApp.fromPackage("br.com.movecar", "br.com.movecar"))
     }
 
+    /** Print real (Keila): confere com o card do celular (1,49/km e 56,67/h). */
+    @Test fun indrive_keila_bate_com_o_card() {
+        val lines = listOf(
+            l("Pedido de viagem", 188, 205, 525, 60),
+            l("10 min", 628, 275, 110, c = BubbleColor.GREEN), l("7,3 km", 628, 335, 110, c = BubbleColor.GREEN),
+            l("8 min", 58, 485, 95, c = BubbleColor.BLUE), l("4,1 km", 52, 545, 105, c = BubbleColor.BLUE),
+            l("R$ 1,5/km ~4,1 km", 147, 850, 345),
+            l("R$ 17", 147, 925, 150, 55),
+            l("4.94", 62, 990, 55, 26),
+            l("Aceitar por R$ 17", 250, 1380, 400, 50),
+            l("R$ 19", 92, 1665, 110), l("R$ 20,50", 335, 1665, 190), l("R$ 22,5", 660, 1665, 150),
+        )
+        val o = InDriveParser.parse(lines)!!
+        val r = Calculator.evaluate(o, Goals(includePickup = true))
+        assertEquals("1,49", Fmt.money(r.perKm))
+        assertEquals("56,67", Fmt.money(r.perHour))
+        assertEquals(17.0, InDriveParser.acceptPrice(lines.map { it.text })!!, 0.001)
+    }
+
     @Test fun indrive_fora_da_tela_de_oferta() {
         assertNull(InDriveParser.parse(listOf(l("Online", 400, 120), l("350 m", 200, 120))))
     }

@@ -54,6 +54,8 @@ class RideReaderService : AccessibilityService() {
         private const val MIN_INTERVAL_MS = 1100L
         private const val TICK_MS = 1500L
         private const val SAME_OFFER_MS = 60_000L
+        /** Se um print/leitura não terminar nesse tempo, destrava e tenta de novo. */
+        private const val STUCK_MS = 8_000L
     }
 
     private lateinit var prefs: Prefs
@@ -65,6 +67,9 @@ class RideReaderService : AccessibilityService() {
     private val busy = AtomicBoolean(false)
     @Volatile private var lastShotAt = 0L
     @Volatile private var lastSignature = ""
+    @Volatile private var busySince = 0L
+    /** Valor da oferta que está no card agora (para saber quando chegou outra). */
+    @Volatile private var shownKey: String? = null
     @Volatile private var lastSignatureAt = 0L
     @Volatile private var lastRecordAt = 0L
     @Volatile private var lastRecordKey = ""
@@ -144,9 +149,16 @@ class RideReaderService : AccessibilityService() {
     private fun maybeRead() {
         if (!::prefs.isInitialized || !prefs.enabled) return
         val now = SystemClock.uptimeMillis()
+        // Destrava se um print ou a leitura sumiu no meio do caminho (ex.: troca de app na hora do print).
+        if (busy.get() && now - busySince > STUCK_MS) busy.set(false)
         if (busy.get() || now - lastShotAt < MIN_INTERVAL_MS) return
 
-        val pkg = rideAppOnScreen() ?: return
+        val pkg = rideAppOnScreen()
+        if (pkg == null) {
+            // Saiu do app de corrida: ao voltar, a mesma oferta mostra o card de novo.
+            lastSignature = ""
+            return
+        }
         val app = RideApp.fromPackage(pkg, prefs.customPackage) ?: return
         if (!prefs.appEnabled(app)) return
 
@@ -155,11 +167,16 @@ class RideReaderService : AccessibilityService() {
         val nodeTexts = collectTexts(pkg)
 
         if (!busy.compareAndSet(false, true)) return
+        busySince = now
         lastShotAt = now
         try {
             takeScreenshot(Display.DEFAULT_DISPLAY, worker, object : TakeScreenshotCallback {
                 override fun onSuccess(screenshot: ScreenshotResult) {
-                    process(app, screenshot, nodeTexts)
+                    try {
+                        process(app, screenshot, nodeTexts)
+                    } catch (_: Throwable) {
+                        busy.set(false)
+                    }
                 }
 
                 override fun onFailure(errorCode: Int) {
@@ -225,8 +242,14 @@ class RideReaderService : AccessibilityService() {
             busy.set(false)
             return
         }
-        recognizer.process(InputImage.fromBitmap(bitmap, 0))
-            .addOnCompleteListener(worker) { task ->
+        val task0 = try {
+            recognizer.process(InputImage.fromBitmap(bitmap, 0))
+        } catch (_: Throwable) {
+            bitmap.recycle()
+            busy.set(false)
+            return
+        }
+        task0.addOnCompleteListener(worker) { task ->
                 try {
                     if (task.isSuccessful) handleText(app, task.result, bitmap, nodeTexts)
                 } catch (_: Throwable) {
@@ -243,13 +266,30 @@ class RideReaderService : AccessibilityService() {
         val lines = ArrayList<TextLine>()
         for (block in text.textBlocks) for (line in block.lines) {
             val b = line.boundingBox ?: continue
-            if (card != null && Rect.intersects(card, b)) continue
-            if (ball != null && Rect.intersects(ball, b)) continue
+            // Ignora só o texto do nosso card e do balão (o que está no meio deles).
+            if (card != null && card.contains(b.centerX(), b.centerY())) continue
+            if (ball != null && ball.contains(b.centerX(), b.centerY())) continue
             lines += TextLine(line.text, b.left, b.top, b.right, b.bottom, bubbleColor(bmp, b))
         }
         // Só calcula a oferta aberta (a que tocou / que você abriu): ignora tela de espera e lista de corridas.
         // Decide só pelo que aparece no print: a lista escondida atrás da oferta não conta.
         val kind = ScreenFilter.kind(app, lines.map { it.text }, strict77(app))
+        if (kind != ScreenFilter.Kind.OFFER) lastSignature = ""
+
+        // Chegou outra oferta com o card da anterior ainda na tela: o card pode estar tapando os
+        // balões do mapa. Esconde o card e lê de novo em seguida, com a tela limpa.
+        val screenKey = if (app == RideApp.INDRIVE) InDriveParser.acceptPrice(lines.map { it.text })?.let { p ->
+            "$p|" + (lines.firstOrNull { it.text.contains("~") }?.text?.substringAfter("~")?.trim() ?: "")
+        } else null
+        if (kind == ScreenFilter.Kind.OFFER && card != null && screenKey != null) {
+            if (screenKey != shownKey) {
+                lastSignature = ""
+                handler.post { overlay.hide() }
+                lastShotAt = 0L
+                handler.postDelayed({ runCatching { maybeRead() } }, 450)
+                return
+            }
+        }
         nodeTexts.forEach { lines += TextLine(it) }
         val offer = if (kind == ScreenFilter.Kind.OFFER) Parsers.parse(app, lines) else null
         if (prefs.record) maybeRecord(app, bmp, lines, offer)
@@ -264,6 +304,7 @@ class RideReaderService : AccessibilityService() {
         if (offer.signature == lastSignature && now - lastSignatureAt < SAME_OFFER_MS) return
         lastSignature = offer.signature
         lastSignatureAt = now
+        shownKey = screenKey
         handler.post { show(offer, test = false) }
     }
 
