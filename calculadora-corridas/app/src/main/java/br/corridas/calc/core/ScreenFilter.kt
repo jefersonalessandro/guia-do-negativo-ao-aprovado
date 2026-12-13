@@ -30,7 +30,8 @@ object ScreenFilter {
                 val h77 = t.count { hourRate.containsMatchIn(it) }
                 when {
                     k77 >= 2 || h77 >= 2 -> Kind.LIST
-                    k77 == 1 || h77 == 1 -> if (t.any { accept.containsMatchIn(it) }) Kind.OFFER else Kind.OTHER
+                    // Uma oferta da 77 (com botão Aceitar ou já aceita automaticamente).
+                    k77 == 1 || h77 == 1 -> Kind.OFFER
                     strict77 -> Kind.OTHER
                     else -> generic(t)
                 }
@@ -43,6 +44,7 @@ object ScreenFilter {
         return when {
             accepts.size >= 2 -> Kind.LIST
             accepts.size == 1 -> Kind.OFFER
+            t.any { it.contains("Pedido de viagem", true) || it.contains("Aceitar por", true) } -> Kind.OFFER
             else -> if (prices(t).size >= 2) Kind.LIST else Kind.OTHER
         }
     }

@@ -35,7 +35,7 @@ object InDriveParser {
 
     fun parse(lines: List<TextLine>): Offer? {
         val texts = lines.map { it.text.trim() }
-        if (texts.none { accept.containsMatchIn(it) }) return null
+        if (texts.none { accept.containsMatchIn(it) || it.contains("Aceitar por", true) || it.contains("Pedido de viagem", true) }) return null
 
         val price = texts.firstNotNullOfOrNull { accept.find(it)?.groupValues?.get(1)?.let(::parseBrNumber) }
             ?: lines.filter { priceLine.matches(it.text.trim()) }.maxByOrNull { it.height }

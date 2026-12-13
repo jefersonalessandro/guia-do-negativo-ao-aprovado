@@ -161,7 +161,6 @@ class RideReaderService : AccessibilityService() {
                 RideApp.OUTRO -> Parser77.isOfferScreen(nodeTexts) || GenericParser.looksLikeOffer(nodeTexts)
             }
             if (!offerLike) return
-            if (ScreenFilter.kind(app, nodeTexts, strict77(app)) == ScreenFilter.Kind.LIST) return
         }
 
         if (!busy.compareAndSet(false, true)) return

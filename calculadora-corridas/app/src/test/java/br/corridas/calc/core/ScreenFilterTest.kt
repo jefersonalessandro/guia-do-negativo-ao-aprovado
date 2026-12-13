@@ -51,6 +51,19 @@ class ScreenFilterTest {
         assertEquals(null, InDriveParser.parse(t.map { TextLine(it) }))
     }
 
+    /** Tela "Pedido de viagem" por cima da lista: o botão vem separado do valor. */
+    @Test fun indrive_oferta_por_cima_da_lista() {
+        val t = listOf("R$ 10", "R$ 14", "R$ 50", "Pedido de viagem", "4 min", "1,6 km", "R$ 11",
+            "Aceitar por", "R$ 11", "Ofereça sua tarifa", "R$ 12,50", "R$ 13,50")
+        assertEquals(Kind.OFFER, ScreenFilter.kind(RideApp.INDRIVE, t))
+    }
+
+    /** 77 com aceite automático: sem botão "Aceitar". */
+    @Test fun oferta_77_aceite_automatico() {
+        val t = listOf("KM/R$ = 3.65", "Hora R$ = 77.65", "R$ 12,98", "2.75 km, 7.03 min")
+        assertEquals(Kind.OFFER, ScreenFilter.kind(RideApp.OUTRO, t, strict77 = true))
+    }
+
     @Test fun generico_oferta_e_lista() {
         assertEquals(Kind.OFFER, ScreenFilter.kind(RideApp.UBER, listOf("R$ 20,21", "6 min (1.4 km)", "17 min (10.3 km)", "Aceitar")))
         assertEquals(Kind.LIST, ScreenFilter.kind(RideApp.NOVENTA_NOVE, listOf("R$ 10", "3 km", "R$ 12", "4 km", "R$ 15", "6 km")))
