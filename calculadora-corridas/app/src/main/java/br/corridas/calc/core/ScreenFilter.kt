@@ -40,7 +40,7 @@ object ScreenFilter {
     }
 
     private fun indrive(t: List<String>): Kind {
-        val accepts = t.mapNotNull { acceptFor.find(it)?.groupValues?.get(1) }.distinct()
+        val accepts = t.mapNotNull { acceptFor.find(it)?.groupValues?.get(1)?.let(::parseBrNumber) }.distinct()
         return when {
             accepts.size >= 2 -> Kind.LIST
             accepts.size == 1 -> Kind.OFFER

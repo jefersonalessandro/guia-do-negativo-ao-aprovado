@@ -119,6 +119,32 @@ class ParsersTest {
         assertEquals(1.9, o.tripKm, 0.001)
     }
 
+    /** Print real (Arthur), 1.0.9: balão verde só com "3,4 km". */
+    @Test fun indrive_arthur() {
+        val lines = listOf(
+            l("Pedido de viagem", 188, 205, 525, 60),
+            l("3,4 km", 230, 270, 115, c = BubbleColor.GREEN),
+            l("MG-050", 95, 305, 75, 22), l("MG-050", 555, 310, 80, 22),
+            l("Itaúna", 248, 520, 95),
+            l("3 min", 410, 535, 95, c = BubbleColor.BLUE),
+            l("1,2 km", 402, 595, 110, c = BubbleColor.BLUE),
+            l("R$ 2,7/km ~1,2 km", 147, 840, 350),
+            l("R$ 13", 147, 912, 155, 55),
+            l("Arthur", 36, 935, 75, 26), l("4.99", 62, 982, 55, 26),
+            l("PIX", 165, 1215, 55, 30),
+            l("Aceitar por R$ 13", 250, 1380, 400, 50),
+            l("Ofereça sua tarifa", 260, 1525, 380),
+            l("R$ 14,50", 92, 1665, 185), l("R$ 16", 405, 1665, 110), l("R$ 17", 648, 1665, 110),
+        )
+        assertEquals(ScreenFilter.Kind.OFFER, ScreenFilter.kind(RideApp.INDRIVE, lines.map { it.text }))
+        val o = InDriveParser.parse(lines + TextLine("Aceitar por R$ 13,00"))!!
+        assertEquals(13.0, o.price, 0.001)
+        assertEquals(1.2, o.pickupKm, 0.001)
+        assertEquals(3.4, o.tripKm, 0.001)
+        assertEquals(ScreenFilter.Kind.OFFER,
+            ScreenFilter.kind(RideApp.INDRIVE, listOf("Aceitar por R$ 13", "Aceitar por R$ 13,00")))
+    }
+
     @Test fun indrive_fora_da_tela_de_oferta() {
         assertNull(InDriveParser.parse(listOf(l("Online", 400, 120), l("350 m", 200, 120))))
     }

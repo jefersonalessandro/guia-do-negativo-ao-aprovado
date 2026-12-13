@@ -172,6 +172,7 @@ class RideReaderService : AccessibilityService() {
                 }
 
                 override fun onFailure(errorCode: Int) {
+                    lastStatus = "O Android não deixou tirar o print da tela (código $errorCode)."
                     busy.set(false)
                 }
             })
@@ -241,13 +242,19 @@ class RideReaderService : AccessibilityService() {
             if (ball != null && Rect.intersects(ball, b)) continue
             lines += TextLine(line.text, b.left, b.top, b.right, b.bottom, bubbleColor(bmp, b))
         }
-        nodeTexts.forEach { lines += TextLine(it) }
-
         // Só calcula a oferta aberta (a que tocou / que você abriu): ignora tela de espera e lista de corridas.
+        // Decide só pelo que aparece no print: a lista escondida atrás da oferta não conta.
         val kind = ScreenFilter.kind(app, lines.map { it.text }, strict77(app))
+        nodeTexts.forEach { lines += TextLine(it) }
         val offer = if (kind == ScreenFilter.Kind.OFFER) Parsers.parse(app, lines) else null
         if (prefs.record) maybeRecord(app, bmp, lines, offer)
-        if (offer == null) return
+        val label = prefs.label(app)
+        if (offer == null) {
+            lastStatus = if (kind == ScreenFilter.Kind.OFFER)
+                "Viu uma oferta do $label mas não entendeu os números. Ligue \"Salvar print das ofertas\" e mande o print + o .txt."
+            else "Lendo o $label: tela sem oferta aberta (${if (kind == ScreenFilter.Kind.LIST) "lista de corridas" else "espera"})."
+            return
+        }
         val now = SystemClock.uptimeMillis()
         if (offer.signature == lastSignature && now - lastSignatureAt < SAME_OFFER_MS) return
         lastSignature = offer.signature
