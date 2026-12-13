@@ -82,6 +82,43 @@ class ParsersTest {
         assertEquals(4.8, o.rating!!, 0.001)
     }
 
+    /** Print real (Erika): o "min" do balão verde fica escondido atrás de "Pedido de viagem". */
+    private fun indriveErika(c: Boolean) = listOf(
+        l("Pedido de viagem", 185, 205, 520, 60),
+        l("1,9 km", 280, 270, 110, c = if (c) BubbleColor.GREEN else BubbleColor.UNKNOWN),
+        l("4 min", 360, 548, 90, c = if (c) BubbleColor.BLUE else BubbleColor.UNKNOWN),
+        l("1,6 km", 352, 605, 105, c = if (c) BubbleColor.BLUE else BubbleColor.UNKNOWN),
+        l("R$ 2,3/km ~1,6 km", 147, 850, 360),
+        l("R$ 11", 147, 925, 140, 55),
+        l("Erika", 42, 945, 60, 26),
+        l("4.93", 62, 993, 50, 26),
+        l("Aceitar por R$ 11", 255, 1375, 390, 50),
+        l("Ofereça sua tarifa", 260, 1525, 380),
+        l("R$ 12,50", 92, 1665, 180),
+        l("R$ 13,50", 402, 1665, 180),
+    )
+
+    @Test fun indrive_tempo_da_viagem_escondido() {
+        for (c in listOf(true, false)) {
+            val o = InDriveParser.parse(indriveErika(c))!!
+            assertEquals(11.0, o.price, 0.001)
+            assertEquals(1.6, o.pickupKm, 0.001)
+            assertEquals(4.0, o.pickupMin, 0.001)
+            assertEquals(1.9, o.tripKm, 0.001)
+            assertEquals(4.8, o.tripMin, 0.11)
+            val r = Calculator.evaluate(o, Goals(includePickup = true))
+            assertEquals("3,14", Fmt.money(r.perKm))
+            val s = Calculator.evaluate(o, Goals(includePickup = false))
+            assertEquals("5,79", Fmt.money(s.perKm))
+        }
+    }
+
+    @Test fun indrive_mesmo_balao_lido_duas_vezes() {
+        val lines = indriveErika(true) + l("4 min 1,6 km", 352, 548, 105)
+        val o = InDriveParser.parse(lines)!!
+        assertEquals(1.9, o.tripKm, 0.001)
+    }
+
     @Test fun indrive_fora_da_tela_de_oferta() {
         assertNull(InDriveParser.parse(listOf(l("Online", 400, 120), l("350 m", 200, 120))))
     }

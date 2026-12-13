@@ -47,7 +47,9 @@ object InDriveParser {
         }
 
         val legs = findLegs(lines)
-        val (pickup, trip) = choose(legs, approxKm) ?: return null
+        val (pickup, trip) = choose(legs, approxKm)?.takeIf { (a, b) -> a != b }
+            ?: withHiddenTime(legs, loneDistances(lines, legs), approxKm)
+            ?: return null
 
         val rating = lines.asSequence()
             .mapNotNull { ratingLine.find(it.text.trim())?.groupValues?.get(1)?.let(::parseBrNumber) }
@@ -56,6 +58,41 @@ object InDriveParser {
         if (price <= 0 || trip.km <= 0 || trip.minutes <= 0) return null
         return Offer(RideApp.INDRIVE, price, pickup.km, pickup.minutes, trip.km, trip.minutes, rating)
     }
+
+    /**
+     * Balão do mapa em que só aparece a distância (o "N min" fica escondido atrás do
+     * título "Pedido de viagem"). O tempo dele é estimado pelo ritmo do outro trecho.
+     */
+    private fun withHiddenTime(legs: List<Leg>, lone: List<Leg>, approxKm: Double?): Pair<Leg, Leg>? {
+        if (lone.isEmpty() || legs.isEmpty()) return null
+        fun pace(l: Leg) = (l.minutes / l.km).coerceIn(1.2, 4.0)
+        val known = legs.firstOrNull { it.color == BubbleColor.BLUE }
+            ?: legs.firstOrNull { approxKm != null && abs(it.km - approxKm) <= maxOf(0.15, approxKm * 0.2) }
+        if (known != null) {
+            // O trecho com tempo é a busca; a viagem é o balão só com distância (de preferência o verde).
+            val t = lone.firstOrNull { it.color == BubbleColor.GREEN }
+                ?: lone.firstOrNull { abs(it.km - known.km) > 0.05 }
+                ?: return null
+            return known to t.copy(minutes = Math.round(t.km * pace(known) * 10) / 10.0)
+        }
+        // O trecho com tempo é a viagem; a busca é o balão só com distância (azul ou igual ao "~").
+        val trip = legs.maxBy { it.km }
+        val p = lone.firstOrNull { it.color == BubbleColor.BLUE }
+            ?: lone.firstOrNull { approxKm != null && abs(it.km - approxKm) <= maxOf(0.15, approxKm * 0.2) }
+            ?: return null
+        return p.copy(minutes = Math.round(p.km * pace(trip) * 10) / 10.0) to trip
+    }
+
+    /** Distâncias de balão que não ficaram junto de nenhum "N min". */
+    private fun loneDistances(lines: List<TextLine>, legs: List<Leg>): List<Leg> = lines
+        .filter { it.hasBox && distLine.matches(it.text.trim()) }
+        .mapNotNull { l ->
+            val m = distLine.find(l.text.trim())!!
+            val km = distanceKm(m.groupValues[1], m.groupValues[2]) ?: return@mapNotNull null
+            Leg(0.0, km, l.bubble)
+        }
+        .filter { d -> legs.none { abs(it.km - d.km) < 0.01 } }
+        .distinctBy { it.km }
 
     /** Junta cada "N min" com a distância logo abaixo dele (os dois ficam no mesmo balão). */
     fun findLegs(lines: List<TextLine>): List<Leg> {
@@ -83,7 +120,8 @@ object InDriveParser {
             val color = if (l.bubble != BubbleColor.UNKNOWN) l.bubble else below.bubble
             legs += Leg(mm.groupValues[1].toDouble(), km, color)
         }
-        return legs.distinct()
+        // O mesmo balão lido duas vezes conta uma vez só (fica a leitura que achou a cor).
+        return legs.sortedBy { if (it.color == BubbleColor.UNKNOWN) 1 else 0 }.distinctBy { it.minutes to it.km }
     }
 
     private fun choose(legs: List<Leg>, approxKm: Double?): Pair<Leg, Leg>? {
