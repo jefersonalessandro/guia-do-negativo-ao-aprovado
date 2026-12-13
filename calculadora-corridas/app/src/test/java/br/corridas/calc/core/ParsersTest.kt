@@ -145,6 +145,33 @@ class ParsersTest {
             ScreenFilter.kind(RideApp.INDRIVE, listOf("Aceitar por R$ 13", "Aceitar por R$ 13,00")))
     }
 
+    /** Print real (Ingrid 4.46): os dois balões visíveis; OCR lendo "R$" como "RS". */
+    @Test fun indrive_ingrid_ocr_rs() {
+        val lines = listOf(
+            l("Pedido de viagem", 188, 205, 525, 60),
+            l("Luiz Ribeiro - Itaúna", 140, 250, 300),
+            l("5 min", 635, 490, 95, c = BubbleColor.BLUE), l("2,4 km", 625, 550, 115, c = BubbleColor.BLUE),
+            l("8 min", 165, 597, 95, c = BubbleColor.GREEN), l("3,4 km", 157, 655, 115, c = BubbleColor.GREEN),
+            l("RS 2,1/km ~2,4 km", 147, 860, 350),
+            l("RS 13", 147, 930, 155, 55),
+            l("4.46", 62, 1000, 55, 26),
+            l("Aceitar por RS 13", 250, 1380, 400, 50),
+            l("RS 14,50", 92, 1665, 185), l("RS 16", 405, 1665, 110), l("RS 16,5", 648, 1665, 150),
+            l("Pular", 390, 1840, 120),
+        )
+        assertEquals(ScreenFilter.Kind.OFFER, ScreenFilter.kind(RideApp.INDRIVE, lines.map { it.text }))
+        val o = InDriveParser.parse(lines)!!
+        assertEquals(13.0, o.price, 0.001)
+        assertEquals(2.4, o.pickupKm, 0.001); assertEquals(5.0, o.pickupMin, 0.001)
+        assertEquals(3.4, o.tripKm, 0.001); assertEquals(8.0, o.tripMin, 0.001)
+        assertEquals(4.46, o.rating!!, 0.001)
+    }
+
+    @Test fun indrive_escolhido_como_app_da_cidade_continua_indrive() {
+        assertEquals(RideApp.INDRIVE, RideApp.fromPackage("sinet.startup.inDriver", "sinet.startup.inDriver"))
+        assertEquals(RideApp.OUTRO, RideApp.fromPackage("br.com.movecar", "br.com.movecar"))
+    }
+
     @Test fun indrive_fora_da_tela_de_oferta() {
         assertNull(InDriveParser.parse(listOf(l("Online", 400, 120), l("350 m", 200, 120))))
     }

@@ -8,10 +8,10 @@ package br.corridas.calc.core
 object ScreenFilter {
     private val IC = setOf(RegexOption.IGNORE_CASE)
     private val accept = Regex("""\baceit""", IC)
-    private val acceptFor = Regex("""Aceitar\s+por\s+R\$\s*([\d.,]+)""", IC)
+    private val acceptFor = Regex("""Aceitar\s+por\s+R\s?[${'$'}S5]\s*([\d.,]+)""", IC)
     private val kmRate = Regex("""KM\s*/\s*R\$""", IC)
     private val hourRate = Regex("""Hora\s*R\$""", IC)
-    private val price = Regex("""R\$\s*(\d[\d.,]*)""")
+    private val price = Regex("""R\s?[${'$'}S5]\s*(\d[\d.,]*)""")
 
     enum class Kind { OFFER, LIST, OTHER }
 

@@ -20,8 +20,8 @@ private val IC = setOf(RegexOption.IGNORE_CASE)
  *  - viagem: balão VERDE do mapa ("11 min / 5,5 km")
  */
 object InDriveParser {
-    private val accept = Regex("""Aceitar\s+por\s+R\$\s*([\d.,]+)""", IC)
-    private val priceLine = Regex("""^R\$\s*([\d.,]+)$""")
+    private val accept = Regex("""Aceitar\s+por\s+R\s?[${'$'}S5]\s*([\d.,]+)""", IC)
+    private val priceLine = Regex("""^R\s?[${'$'}S5]\s*([\d.,]+)$""")
     private val approx = Regex("""~\s*([\d.,]+)\s*(km|m)\b""", IC)
     private val minLine = Regex("""^(\d{1,3})\s*m[i1íl]n$""", IC)
     private val distLine = Regex("""^([\d.,]+)\s*(km|m)$""", IC)
@@ -157,7 +157,7 @@ object InDriveParser {
  */
 object UberParser {
     private val leg = Regex("""(\d{1,3})\s*min\s*\(\s*([\d.,]+)\s*(km|m)\s*\)""", IC)
-    private val price = Regex("""R\$\s*([\d.,]+)(?!\s*/)""")
+    private val price = Regex("""R\s?[${'$'}S5]\s*([\d.,]+)(?!\s*/)""")
     private val rating = Regex("""(?<![\d.,])([0-5][.,]\d{2})(?![\d.,])""")
 
     fun parse(lines: List<TextLine>): Offer? {
@@ -185,7 +185,7 @@ object UberParser {
  * Procura o valor "R$ X" (o maior da tela) e os trechos com "min" e "km".
  */
 object GenericParser {
-    private val price = Regex("""R\$\s*([\d.,]+)(?!\s*/)""")
+    private val price = Regex("""R\s?[${'$'}S5]\s*([\d.,]+)(?!\s*/)""")
     private val minKm = Regex("""(\d{1,3}(?:[.,]\d{1,2})?)\s*min[^\d\n]{0,6}?([\d.,]+)\s*(km|m)\b""", IC)
     private val kmMin = Regex("""([\d.,]+)\s*(km|m)\b[^\d\n]{0,6}?(\d{1,3}(?:[.,]\d{1,2})?)\s*min""", IC)
     private val kmOnly = Regex("""(?<![\d.,])([\d.,]+)\s*km\b""", IC)
@@ -248,10 +248,10 @@ object GenericParser {
  * então a busca = total que sai das taxas da 77 - corrida.
  */
 object Parser77 {
-    private val kmRate = Regex("""KM\s*/\s*R\$\s*[=:]?\s*([\d.,]+)""", IC)
-    private val hourRate = Regex("""Hora\s*R\$\s*[=:]?\s*([\d.,]+)""", IC)
-    private val price = Regex("""^R\$\s*([\d.,]+)$""")
-    private val priceAny = Regex("""R\$\s*([\d.,]*\d)(?!\s*/)""")
+    private val kmRate = Regex("""KM\s*/\s*R\s?[${'$'}S5]\s*[=:]?\s*([\d.,]+)""", IC)
+    private val hourRate = Regex("""Hora\s*R\s?[${'$'}S5]\s*[=:]?\s*([\d.,]+)""", IC)
+    private val price = Regex("""^R\s?[${'$'}S5]\s*([\d.,]+)$""")
+    private val priceAny = Regex("""R\s?[${'$'}S5]\s*([\d.,]*\d)(?!\s*/)""")
     private val trip = Regex("""([\d.,]+)\s*km\s*[,;·-]?\s*([\d.,]+)\s*min""", IC)
     private val rating = Regex("""(?<![\d.,])([0-5][.,]\d{1,2})(?![\d.,])""")
 

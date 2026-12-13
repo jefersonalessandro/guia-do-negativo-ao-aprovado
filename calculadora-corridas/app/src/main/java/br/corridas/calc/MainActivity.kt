@@ -344,7 +344,8 @@ private fun AppsSection(prefs: Prefs, act: MainActivity) {
         var customOn by remember { mutableStateOf(prefs.appEnabled(RideApp.OUTRO)) }
         var picking by remember { mutableStateOf(false) }
 
-        Text("App da sua cidade (ex.: 77)", color = Muted, fontSize = 13.sp)
+        Text("App da sua cidade (ex.: 77). InDrive, Uber e 99 já são lidos sozinhos: não precisa escolher " +
+            "eles aqui, dá para usar o 77 e o InDrive ao mesmo tempo.", color = Muted, fontSize = 13.sp)
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(customLabel ?: "Nenhum escolhido", Modifier.weight(1f), fontWeight = FontWeight.Bold)
             if (customLabel != null) {
@@ -353,7 +354,7 @@ private fun AppsSection(prefs: Prefs, act: MainActivity) {
         }
         OutlinedButton(onClick = { picking = true }) { Text(if (customLabel == null) "Escolher app" else "Trocar app") }
         if (picking) {
-            val apps = remember { launchableApps(act) }
+            val apps = remember { launchableApps(act).filter { RideApp.entries.none { r -> it.pkg in r.packages } } }
             AlertDialog(
                 onDismissRequest = { picking = false },
                 confirmButton = { TextButton(onClick = { picking = false }) { Text("Cancelar") } },

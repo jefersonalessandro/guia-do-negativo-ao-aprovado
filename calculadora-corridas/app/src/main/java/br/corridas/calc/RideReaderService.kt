@@ -146,22 +146,13 @@ class RideReaderService : AccessibilityService() {
         val now = SystemClock.uptimeMillis()
         if (busy.get() || now - lastShotAt < MIN_INTERVAL_MS) return
 
-        val active = rootInActiveWindow ?: return
-        val pkg = active.packageName?.toString() ?: return
+        val pkg = rideAppOnScreen() ?: return
         val app = RideApp.fromPackage(pkg, prefs.customPackage) ?: return
         if (!prefs.appEnabled(app)) return
 
+        // Sempre tira o print com o app de corrida na tela: o texto "escondido" (acessibilidade)
+        // nem sempre mostra a oferta, então quem decide se é oferta é o print.
         val nodeTexts = collectTexts(pkg)
-        // Quando a acessibilidade já mostra que não é tela de oferta, não tira print: economiza bateria.
-        if (nodeTexts.size > 5) {
-            val offerLike = when (app) {
-                RideApp.INDRIVE -> InDriveParser.isOfferScreen(nodeTexts)
-                RideApp.UBER -> true
-                RideApp.NOVENTA_NOVE -> GenericParser.looksLikeOffer(nodeTexts)
-                RideApp.OUTRO -> Parser77.isOfferScreen(nodeTexts) || GenericParser.looksLikeOffer(nodeTexts)
-            }
-            if (!offerLike) return
-        }
 
         if (!busy.compareAndSet(false, true)) return
         lastShotAt = now
@@ -178,6 +169,20 @@ class RideReaderService : AccessibilityService() {
             })
         } catch (e: Throwable) {
             busy.set(false)
+        }
+    }
+
+    /** Pacote do app de corrida que está aparecendo na tela (a janela ativa primeiro, depois as outras). */
+    private fun rideAppOnScreen(): String? {
+        val custom = prefs.customPackage
+        rootInActiveWindow?.packageName?.toString()?.let { if (RideApp.fromPackage(it, custom) != null) return it }
+        return try {
+            windows.asSequence()
+                .filter { it.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION }
+                .mapNotNull { it.root?.packageName?.toString() }
+                .firstOrNull { RideApp.fromPackage(it, custom) != null }
+        } catch (_: Throwable) {
+            null
         }
     }
 

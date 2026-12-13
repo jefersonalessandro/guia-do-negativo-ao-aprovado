@@ -30,8 +30,10 @@ enum class RideApp(val label: String, val packages: List<String>) {
     companion object {
         fun fromPackage(pkg: String?, customPackage: String? = null): RideApp? = when {
             pkg == null -> null
+            // InDrive/Uber/99 usam sempre o leitor próprio, mesmo se escolhidos como "app da cidade".
+            entries.any { pkg in it.packages } -> entries.first { pkg in it.packages }
             customPackage != null && pkg == customPackage -> OUTRO
-            else -> entries.firstOrNull { pkg in it.packages }
+            else -> null
         }
     }
 }
