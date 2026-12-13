@@ -38,6 +38,19 @@ class ScreenFilterTest {
         assertEquals(Kind.LIST, ScreenFilter.kind(RideApp.INDRIVE, comBotoes))
     }
 
+    /** Print real da lista "Pedidos de viagem" do InDrive: nada de card aqui. */
+    @Test fun indrive_lista_real_pedidos_de_viagem() {
+        val t = listOf(
+            "Offline", "R$ 2,3/km ~1,3 km", "R$ 10", "Thaynara", "4.98", "(227)", "2 min.",
+            "Avenida Brasília 257 (Universitário)", "PIX",
+            "R$ 2,2/km ~2,8 km", "R$ 14", "Michelly", "4.81", "4 min.", "PIX",
+            "R$ 1,1/km ~6,0 km", "R$ 50", "Luana", "4.95", "7 min.", "PIX",
+            "R$ 1,4/km ~6,0 km", "R$ 12", "Pedidos de viagem", "Desempenho",
+        )
+        assertEquals(Kind.LIST, ScreenFilter.kind(RideApp.INDRIVE, t))
+        assertEquals(null, InDriveParser.parse(t.map { TextLine(it) }))
+    }
+
     @Test fun generico_oferta_e_lista() {
         assertEquals(Kind.OFFER, ScreenFilter.kind(RideApp.UBER, listOf("R$ 20,21", "6 min (1.4 km)", "17 min (10.3 km)", "Aceitar")))
         assertEquals(Kind.LIST, ScreenFilter.kind(RideApp.NOVENTA_NOVE, listOf("R$ 10", "3 km", "R$ 12", "4 km", "R$ 15", "6 km")))
