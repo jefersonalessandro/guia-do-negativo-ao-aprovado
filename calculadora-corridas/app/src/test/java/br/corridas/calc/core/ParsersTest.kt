@@ -191,6 +191,34 @@ class ParsersTest {
         assertEquals(17.0, InDriveParser.acceptPrice(lines.map { it.text })!!, 0.001)
     }
 
+    /** Print real (Brunelle): 1ª leitura com o mapa se mexendo, "1,6 km" do balão azul lido como "1,6 m". */
+    private fun brunelle(blue: List<TextLine>) = listOf(
+        l("Pedido de viagem", 188, 205, 455, 60),
+        l("4 min", 637, 437, 95, c = BubbleColor.GREEN), l("2,0 km", 627, 495, 112, c = BubbleColor.GREEN),
+        l("R$ 2,8/km ~1,6 km", 147, 752, 360),
+        l("R$ 11", 147, 825, 140, 55),
+        l("4.99", 62, 893, 55, 26),
+        l("Aceitar por R$ 11", 255, 1380, 390, 50),
+        l("R$ 12,50", 92, 1665, 185), l("R$ 13,50", 402, 1665, 185),
+    ) + blue
+
+    @Test fun indrive_brunelle_busca_pelo_til() {
+        // Balão azul mal lido: a busca vem do "~1,6 km" e a leitura fica marcada como estimada.
+        val ruim = InDriveParser.parse(brunelle(listOf(l("1,6 m", 52, 310, 105, c = BubbleColor.BLUE))))!!
+        assertEquals(1.6, ruim.pickupKm, 0.001)
+        assertEquals(2.0, ruim.tripKm, 0.001)
+        assertEquals(true, ruim.estimated)
+
+        // Balão azul bem lido: tudo certo, sem estimativa.
+        val bom = InDriveParser.parse(brunelle(listOf(
+            l("4 min", 58, 255, 95, c = BubbleColor.BLUE), l("1,6 km", 52, 310, 105, c = BubbleColor.BLUE),
+        )))!!
+        assertEquals(false, bom.estimated)
+        val r = Calculator.evaluate(bom, Goals(includePickup = true))
+        assertEquals("3,06", Fmt.money(r.perKm))
+        assertEquals("82,50", Fmt.money(r.perHour))
+    }
+
     @Test fun indrive_fora_da_tela_de_oferta() {
         assertNull(InDriveParser.parse(listOf(l("Online", 400, 120), l("350 m", 200, 120))))
     }

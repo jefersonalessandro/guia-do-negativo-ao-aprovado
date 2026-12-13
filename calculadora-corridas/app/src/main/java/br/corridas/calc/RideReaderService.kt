@@ -70,6 +70,9 @@ class RideReaderService : AccessibilityService() {
     @Volatile private var busySince = 0L
     /** Valor da oferta que está no card agora (para saber quando chegou outra). */
     @Volatile private var shownKey: String? = null
+    @Volatile private var shownEstimated = false
+    /** Oferta com algum tempo estimado que já ganhou uma segunda leitura. */
+    @Volatile private var heldKey: String? = null
     @Volatile private var lastSignatureAt = 0L
     @Volatile private var lastRecordAt = 0L
     @Volatile private var lastRecordKey = ""
@@ -301,10 +304,24 @@ class RideReaderService : AccessibilityService() {
             return
         }
         val now = SystemClock.uptimeMillis()
-        if (offer.signature == lastSignature && now - lastSignatureAt < SAME_OFFER_MS) return
+        if (offer.estimated && screenKey != null) {
+            // Já tem card bom desta oferta: não troca por uma leitura pior (card tapando o mapa).
+            if (screenKey == shownKey && overlay.bounds != null) return
+            // Primeira vez com algum balão do mapa ilegível (mapa ainda se mexendo):
+            // lê de novo em meio segundo antes de mostrar.
+            if (heldKey != screenKey) {
+                heldKey = screenKey
+                lastShotAt = 0L
+                handler.postDelayed({ runCatching { maybeRead() } }, 500)
+                return
+            }
+        }
+        val better = shownEstimated && !offer.estimated && screenKey == shownKey
+        if (!better && offer.signature == lastSignature && now - lastSignatureAt < SAME_OFFER_MS) return
         lastSignature = offer.signature
         lastSignatureAt = now
         shownKey = screenKey
+        shownEstimated = offer.estimated
         handler.post { show(offer, test = false) }
     }
 

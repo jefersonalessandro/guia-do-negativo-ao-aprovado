@@ -51,40 +51,77 @@ object InDriveParser {
         }
 
         val legs = findLegs(lines)
-        val (pickup, trip) = choose(legs, approxKm)?.takeIf { (a, b) -> a != b }
-            ?: withHiddenTime(legs, loneDistances(lines, legs), approxKm)
-            ?: return null
+        val r = resolve(legs, loneDistances(lines, legs), approxKm) ?: return null
+        val pickup = r.pickup
+        val trip = r.trip
 
         val rating = lines.asSequence()
             .mapNotNull { ratingLine.find(it.text.trim())?.groupValues?.get(1)?.let(::parseBrNumber) }
             .firstOrNull { it in 1.0..5.0 }
 
         if (price <= 0 || trip.km <= 0 || trip.minutes <= 0) return null
-        return Offer(RideApp.INDRIVE, price, pickup.km, pickup.minutes, trip.km, trip.minutes, rating)
+        return Offer(RideApp.INDRIVE, price, pickup.km, pickup.minutes, trip.km, trip.minutes, rating, r.estimated)
     }
 
+    class Resolved(val pickup: Leg, val trip: Leg, val estimated: Boolean)
+
+    private fun near(a: Double, b: Double) = abs(a - b) <= maxOf(0.15, b * 0.2)
+    private fun same(a: Double, b: Double) = abs(a - b) <= maxOf(0.05, b * 0.03)
+    private fun pace(l: Leg?) = l?.takeIf { it.km > 0 && it.minutes > 0 }?.let { (it.minutes / it.km).coerceIn(1.2, 4.0) } ?: 2.2
+    private fun estimate(km: Double, ref: Leg?) = Math.round(km * pace(ref) * 10) / 10.0
+
     /**
-     * Balão do mapa em que só aparece a distância (o "N min" fica escondido atrás do
-     * título "Pedido de viagem"). O tempo dele é estimado pelo ritmo do outro trecho.
+     * Decide qual balão é a busca e qual é a viagem.
+     *  - "~1,6 km" no painel é a distância da BUSCA (o InDrive sempre mostra): é a referência principal.
+     *  - balão azul = busca, verde = viagem.
+     *  - balão sem o "N min" (escondido atrás do título ou do card): o tempo é estimado e a
+     *    leitura fica marcada como "estimada" (o serviço tenta ler de novo antes de mostrar).
      */
-    private fun withHiddenTime(legs: List<Leg>, lone: List<Leg>, approxKm: Double?): Pair<Leg, Leg>? {
-        if (lone.isEmpty() || legs.isEmpty()) return null
-        fun pace(l: Leg) = (l.minutes / l.km).coerceIn(1.2, 4.0)
-        val known = legs.firstOrNull { it.color == BubbleColor.BLUE }
-            ?: legs.firstOrNull { approxKm != null && abs(it.km - approxKm) <= maxOf(0.15, approxKm * 0.2) }
-        if (known != null) {
-            // O trecho com tempo é a busca; a viagem é o balão só com distância (de preferência o verde).
-            val t = lone.firstOrNull { it.color == BubbleColor.GREEN }
-                ?: lone.firstOrNull { abs(it.km - known.km) > 0.05 }
-                ?: return null
-            return known to t.copy(minutes = Math.round(t.km * pace(known) * 10) / 10.0)
+    fun resolve(legs: List<Leg>, lone: List<Leg>, approxKm: Double?): Resolved? {
+        if (legs.isEmpty() && lone.isEmpty()) return null
+        val blue = legs.filter { it.color == BubbleColor.BLUE }
+        val green = legs.filter { it.color == BubbleColor.GREEN }
+
+        // Busca com tempo.
+        var pickup: Leg? = when {
+            approxKm != null -> legs.filter { near(it.km, approxKm) }
+                .sortedWith(compareBy({ if (it.color == BubbleColor.BLUE) 0 else if (it.color == BubbleColor.GREEN) 2 else 1 }, { abs(it.km - approxKm) }))
+                .firstOrNull()
+            blue.size == 1 -> blue[0]
+            else -> null
         }
-        // O trecho com tempo é a viagem; a busca é o balão só com distância (azul ou igual ao "~").
-        val trip = legs.maxBy { it.km }
-        val p = lone.firstOrNull { it.color == BubbleColor.BLUE }
-            ?: lone.firstOrNull { approxKm != null && abs(it.km - approxKm) <= maxOf(0.15, approxKm * 0.2) }
-            ?: return null
-        return p.copy(minutes = Math.round(p.km * pace(trip) * 10) / 10.0) to trip
+        // Viagem com tempo.
+        var trip: Leg? = green.firstOrNull { it != pickup }
+            ?: legs.filter { it != pickup && it.color != BubbleColor.BLUE }.maxByOrNull { it.km }
+            ?: legs.filter { it != pickup }.takeIf { pickup != null }?.maxByOrNull { it.km }
+
+        // Sem cor e sem "~": o menor trecho é a busca, o maior a viagem.
+        if (pickup == null && approxKm == null && blue.isEmpty() && legs.size >= 2) {
+            val sorted = legs.sortedBy { it.km }
+            return Resolved(sorted.first(), sorted.last(), false)
+        }
+
+        var estimated = false
+        if (trip == null || trip == pickup) {
+            val t = lone.firstOrNull { it.color == BubbleColor.GREEN }
+                ?: lone.firstOrNull { d ->
+                    d.color != BubbleColor.BLUE &&
+                        (pickup == null || !same(d.km, pickup.km)) &&
+                        (approxKm == null || !same(d.km, approxKm))
+                }
+                ?: return null
+            trip = t.copy(minutes = estimate(t.km, pickup))
+            estimated = true
+        }
+        if (pickup == null) {
+            val km = approxKm
+                ?: lone.firstOrNull { it.color == BubbleColor.BLUE }?.km
+                ?: return null
+            // Usa o tempo do balão azul se ele foi lido com a mesma distância; senão estima.
+            pickup = Leg(estimate(km, trip), km, BubbleColor.BLUE)
+            estimated = true
+        }
+        return Resolved(pickup, trip, estimated)
     }
 
     /** Distâncias de balão que não ficaram junto de nenhum "N min". */
@@ -128,30 +165,6 @@ object InDriveParser {
         return legs.sortedBy { if (it.color == BubbleColor.UNKNOWN) 1 else 0 }.distinctBy { it.minutes to it.km }
     }
 
-    private fun choose(legs: List<Leg>, approxKm: Double?): Pair<Leg, Leg>? {
-        if (legs.isEmpty()) return null
-        val blue = legs.filter { it.color == BubbleColor.BLUE }
-        val green = legs.filter { it.color == BubbleColor.GREEN }
-        if (blue.size == 1 && green.size == 1) return blue[0] to green[0]
-
-        val pickup = when {
-            blue.size == 1 -> blue[0]
-            approxKm != null -> legs.minBy { abs(it.km - approxKm) }
-                .takeIf { abs(it.km - approxKm) <= maxOf(0.15, approxKm * 0.2) }
-            else -> null
-        }
-        val rest = legs.filter { it != pickup }
-        val trip = green.firstOrNull { it != pickup }
-            ?: rest.maxByOrNull { it.km }
-            ?: return null
-        if (pickup != null) return pickup to trip
-        // Sem cor e sem "~ distância": o menor trecho é a busca.
-        if (legs.size >= 2) {
-            val sorted = legs.sortedBy { it.km }
-            return sorted.first() to sorted.last()
-        }
-        return null
-    }
 }
 
 /**

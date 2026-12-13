@@ -47,6 +47,8 @@ data class Offer(
     val tripKm: Double,
     val tripMin: Double,
     val rating: Double? = null,
+    /** Algum tempo foi estimado (balão do mapa coberto). */
+    val estimated: Boolean = false,
 ) {
     val signature: String
         get() = String.format(Locale.US, "%s|%.2f|%.2f|%.2f", app.name, price, pickupKm, tripKm)
